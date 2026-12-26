@@ -1,0 +1,104 @@
+import { useState } from 'react';
+import { countDuePhrases } from './core/phrasebook/phrasebook';
+import type { Scenario } from './core/types';
+import { BottomNav, type NavTab } from './ui/components/BottomNav';
+import { AppProvider } from './ui/context/AppContext';
+import { useApp } from './ui/context/appContextStore';
+import { HistoryScreen } from './ui/screens/HistoryScreen';
+import { HomeScreen } from './ui/screens/HomeScreen';
+import { PhrasebookScreen } from './ui/screens/PhrasebookScreen';
+import { ReviewScreen } from './ui/screens/ReviewScreen';
+import { RoleplayScreen } from './ui/screens/RoleplayScreen';
+import { SettingsScreen } from './ui/screens/SettingsScreen';
+import { WarmupScreen } from './ui/screens/WarmupScreen';
+
+type ActiveView =
+  | { kind: 'tab'; tab: NavTab }
+  | { kind: 'warmup'; scenario: Scenario }
+  | { kind: 'roleplay'; scenario: Scenario }
+  | { kind: 'review' };
+
+function AppShell() {
+  const { phrases, isReady } = useApp();
+  const [view, setView] = useState<ActiveView>({ kind: 'tab', tab: 'home' });
+
+  const dueCount = countDuePhrases(phrases);
+
+  if (!isReady) {
+    return (
+      <div className="app-outer">
+        <div className="app-frame" style={{ alignItems: 'center', justifyContent: 'center' }}>
+          <img
+            src="./icons/icon-192.png"
+            alt="KoeTalk"
+            width={56}
+            height={56}
+            style={{ borderRadius: 16, boxShadow: 'var(--shadow-sm)' }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-outer">
+      <div className="app-frame">
+        {view.kind === 'tab' && view.tab === 'home' && (
+          <HomeScreen
+            onStartWarmup={(scenario) => setView({ kind: 'warmup', scenario })}
+            onStartRoleplayDirect={(scenario) => setView({ kind: 'roleplay', scenario })}
+            onStartReview={() => setView({ kind: 'review' })}
+            onOpenSettings={() => setView({ kind: 'tab', tab: 'settings' })}
+          />
+        )}
+
+        {view.kind === 'tab' && view.tab === 'phrases' && (
+          <PhrasebookScreen onStartReview={() => setView({ kind: 'review' })} />
+        )}
+
+        {view.kind === 'tab' && view.tab === 'history' && <HistoryScreen />}
+
+        {view.kind === 'tab' && view.tab === 'settings' && <SettingsScreen />}
+
+        {view.kind === 'warmup' && (
+          <WarmupScreen
+            scenario={view.scenario}
+            onBack={() => setView({ kind: 'tab', tab: 'home' })}
+            onComplete={() => setView({ kind: 'roleplay', scenario: view.scenario })}
+          />
+        )}
+
+        {view.kind === 'roleplay' && (
+          <RoleplayScreen
+            scenario={view.scenario}
+            onExitHome={() => setView({ kind: 'tab', tab: 'home' })}
+            onGoToReview={() => setView({ kind: 'review' })}
+          />
+        )}
+
+        {view.kind === 'review' && (
+          <ReviewScreen
+            onBack={() => setView({ kind: 'tab', tab: 'home' })}
+            onStartScenario={() => setView({ kind: 'tab', tab: 'home' })}
+          />
+        )}
+
+        {view.kind === 'tab' && (
+          <BottomNav
+            activeTab={view.tab}
+            dueCount={dueCount}
+            onSelect={(tab) => setView({ kind: 'tab', tab })}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <AppProvider>
+      <AppShell />
+    </AppProvider>
+  );
+}

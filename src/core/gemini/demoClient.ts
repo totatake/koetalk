@@ -1,0 +1,342 @@
+import type {
+  GeminiTurnResponse,
+  Scenario,
+  SuggestedResponse,
+} from '../types';
+import type {
+  AiConversationClient,
+  EvaluateReviewParams,
+  SendTurnParams,
+} from './client';
+
+const JAPANESE_CHAR_REGEX = /[\u3040-\u30ff\u3400-\u9fff]/;
+
+export function containsJapanese(text: string): boolean {
+  return JAPANESE_CHAR_REGEX.test(text);
+}
+
+type CoachTemplate = {
+  keywords: string[];
+  simple: string;
+  simpleNote: string;
+  natural: string;
+  naturalNote: string;
+  explanation: string;
+  japanese: string;
+  nuanceNote: string;
+};
+
+const COACH_TEMPLATES: CoachTemplate[] = [
+  {
+    keywords: ['オーツ', 'ミルク', '豆乳', '変更', '変え'],
+    simple: 'Oat milk, please.',
+    simpleNote: '単語だけでもしっかり通じます。',
+    natural: 'Could I switch to oat milk?',
+    naturalNote: '「switch to 〜」で変更を丁寧にお願いできます。',
+    explanation: 'まずは「Oat milk, please.」でもOKですが、「Could I switch to 〜?」を覚えるとカフェ以外でも使えます！',
+    japanese: 'オーツミルクに変更できますか？',
+    nuanceNote: '「switch to 〜」は別の選択肢に変えたいときの万能表現です。',
+  },
+  {
+    keywords: ['テイクアウト', '持ち帰', '店内'],
+    simple: 'To go, please.',
+    simpleNote: '短く言い切って一番よく使う表現です。',
+    natural: 'Could I have that to go, please?',
+    naturalNote: '丁寧なフルセンテンスの言い方です。',
+    explanation: 'テイクアウトは「take out」より「to go」と言うととても自然です！',
+    japanese: 'テイクアウトでお願いします。',
+    nuanceNote: '店内なら「For here, please.」と答えます。',
+  },
+  {
+    keywords: ['駅', '道', 'どこ', '行き方', '歩'],
+    simple: 'Where is the station?',
+    simpleNote: '場所を聞くいちばんシンプルな質問です。',
+    natural: 'How long does it take on foot?',
+    naturalNote: '徒歩での所要時間も一緒に聞けます。',
+    explanation: '場所を聞くなら「Where is 〜?」、時間なら「How long does it take?」を使い分けると便利です。',
+    japanese: '歩いてどのくらいかかりますか？',
+    nuanceNote: '「on foot」の代わりに「by train」などにも変えられます。',
+  },
+  {
+    keywords: ['おすすめ', '人気', '何がいい'],
+    simple: 'What is good here?',
+    simpleNote: 'カジュアルで聞きやすい表現です。',
+    natural: 'What do you recommend here?',
+    naturalNote: 'レストランやカフェの定番表現です。',
+    explanation: '「recommend（おすすめする）」は旅行でも日常でも頻出です。まずは短く口に出してみましょう！',
+    japanese: 'こちらのおすすめは何ですか？',
+    nuanceNote: '店員さんと自然に会話を始める便利な一言です。',
+  },
+  {
+    keywords: ['のんびり', 'ゆっくり', '休', '家'],
+    simple: 'I want to relax at home.',
+    simpleNote: 'そのまま意味が伝わる簡単な文です。',
+    natural: 'I just want to take it easy this weekend.',
+    naturalNote: 'ネイティブらしい自然な口語表現です。',
+    explanation: '「take it easy」は「力を抜いてのんびり過ごす」というニュアンスで雑談によく使われます。',
+    japanese: '今週末はのんびり過ごしたいです。',
+    nuanceNote: 'リラックスして過ごしたいときの定番フレーズです。',
+  },
+];
+
+const FALLBACK_COACH: Record<string, CoachTemplate> = {
+  'cafe-order': COACH_TEMPLATES[0],
+  'asking-directions': COACH_TEMPLATES[2],
+  'casual-smalltalk': COACH_TEMPLATES[4],
+  'restaurant-dining': COACH_TEMPLATES[3],
+};
+
+type RoleplayReply = {
+  aiMessage: string;
+  japaneseTranslation: string;
+  hints: SuggestedResponse[];
+};
+
+const ROLEPLAY_TURNS: Record<string, RoleplayReply[]> = {
+  'cafe-order': [
+    {
+      aiMessage: 'Sure thing! What size would you like — small, medium, or large?',
+      japaneseTranslation: 'かしこまりました！サイズはスモール、ミディアム、ラージのどれになさいますか？',
+      hints: [
+        { english: 'Medium, please.', japanese: 'ミディアムでお願いします。' },
+        { english: 'Can I make it a large?', japanese: 'ラージサイズにできますか？' },
+        { english: 'Could I have less ice?', japanese: '氷を少なめにできますか？' },
+      ],
+    },
+    {
+      aiMessage: 'Got it! And is that for here or to go today?',
+      japaneseTranslation: '分かりました！店内でお召し上がりですか、それともテイクアウトですか？',
+      hints: [
+        { english: 'To go, please.', japanese: 'テイクアウトでお願いします。' },
+        { english: 'For here, please.', japanese: '店内で飲みます。' },
+        { english: 'I will also take a blueberry muffin.', japanese: 'ブルーベリーマフィンもください。' },
+      ],
+    },
+    {
+      aiMessage: 'Perfect! That comes to five dollars fifty. Would you like to pay by card?',
+      japaneseTranslation: 'ありがとうございます！合計5ドル50セントです。カードでお支払いされますか？',
+      hints: [
+        { english: 'Yes, by card please.', japanese: 'はい、カードでお願いします。' },
+        { english: 'Can I tap my phone?', japanese: 'スマホのタッチ決済は使えますか？' },
+        { english: 'Here you go. Thank you!', japanese: 'どうぞ。ありがとうございます！' },
+      ],
+    },
+  ],
+  'asking-directions': [
+    {
+      aiMessage: 'Oh, it is really close! Just go straight down this street and turn left at the light.',
+      japaneseTranslation: 'ああ、すぐ近くですよ！この道をまっすぐ行って信号で左に曲がってください。',
+      hints: [
+        { english: 'How long does it take on foot?', japanese: '歩いてどのくらいかかりますか？' },
+        { english: 'Is it next to the convenience store?', japanese: 'コンビニの隣ですか？' },
+        { english: 'Turn left at the light, right?', japanese: '信号で左に曲がるんですよね？' },
+      ],
+    },
+    {
+      aiMessage: 'Yes, about a five-minute walk! You will see the big sign right on your right.',
+      japaneseTranslation: 'はい、歩いて5分ほどですよ！右手に大きな看板が見えてきます。',
+      hints: [
+        { english: 'Got it, thank you so much!', japanese: '分かりました、ありがとうございます！' },
+        { english: 'That is really helpful.', japanese: 'とても助かります。' },
+        { english: 'Have a great day!', japanese: '良い一日を！' },
+      ],
+    },
+  ],
+  'casual-smalltalk': [
+    {
+      aiMessage: 'That sounds lovely! Sometimes a quiet weekend is the best kind. Any good food plans?',
+      japaneseTranslation: '素敵ですね！静かな週末が一番いい時もありますよね。美味しいものの予定はありますか？',
+      hints: [
+        { english: 'I want to try a new ramen shop.', japanese: '新しいラーメン屋さんに行きたいです。' },
+        { english: 'I might cook pasta at home.', japanese: '家でパスタを作るかもしれません。' },
+        { english: 'How about you? What are you up to?', japanese: 'あなたはどうですか？何か予定ありますか？' },
+      ],
+    },
+    {
+      aiMessage: 'Oh nice! I might go for a short hike on Sunday if the weather stays sunny.',
+      japaneseTranslation: 'いいですね！天気が晴れたら日曜日に軽くハイキングに行くかもしれません。',
+      hints: [
+        { english: 'That sounds really refreshing!', japanese: 'リフレッシュできそうですね！' },
+        { english: 'I hope the weather is nice.', japanese: 'いい天気だといいですね。' },
+        { english: 'Enjoy your weekend!', japanese: '良い週末を！' },
+      ],
+    },
+  ],
+  'restaurant-dining': [
+    {
+      aiMessage: 'Our tomato basil pasta and grilled chicken are super popular today! Would you like to hear the specials?',
+      japaneseTranslation: '今日はトマトバジルパスタとグリルチキンがとても人気です！おすすめメニューも聞きますか？',
+      hints: [
+        { english: 'I will try the tomato basil pasta.', japanese: 'トマトバジルパスタにしてみます。' },
+        { english: 'Yes, please tell me the specials.', japanese: 'はい、おすすめを教えてください。' },
+        { english: 'Does it have any nuts?', japanese: 'ナッツは入っていますか？' },
+      ],
+    },
+    {
+      aiMessage: 'Great choice! I will bring that right out for you. Anything else for now?',
+      japaneseTranslation: '素晴らしい選択です！すぐにお持ちしますね。他に今のところございますか？',
+      hints: [
+        { english: 'That is all for now, thank you.', japanese: '今のところは以上です、ありがとう。' },
+        { english: 'Could I also get a glass of water?', japanese: 'お水も1杯いただけますか？' },
+        { english: 'Could we get the check later?', japanese: 'お会計は後でお願いできますか？' },
+      ],
+    },
+  ],
+};
+
+function selectCoachTemplate(text: string, scenario: Scenario): CoachTemplate {
+  for (const tpl of COACH_TEMPLATES) {
+    if (tpl.keywords.some((kw) => text.includes(kw))) {
+      return tpl;
+    }
+  }
+  return (
+    FALLBACK_COACH[scenario.id] ?? {
+      keywords: [],
+      simple: scenario.initialHints[0]?.english ?? 'Could you help me with that?',
+      simpleNote: 'まずは短くこの表現から始めてみましょう。',
+      natural: scenario.initialHints[1]?.english ?? 'I would really appreciate your help.',
+      naturalNote: '少し丁寧で自然な言い換えです。',
+      explanation: '言いたいことを日本語で出せただけで大きな一歩です！どちらかを声に出して言ってみましょう。',
+      japanese: text.trim().slice(0, 40) || scenario.initialHints[0]?.japanese || 'ていねいに伝える表現',
+      nuanceNote: 'デモモードの提案です。Gemini APIキーを設定するとどんな日本語にも個別対応できます。',
+    }
+  );
+}
+
+function getNextRoleplayReply(scenario: Scenario, turnCount: number): RoleplayReply {
+  const scripted = ROLEPLAY_TURNS[scenario.id];
+  if (scripted && scripted.length > 0) {
+    return scripted[turnCount % scripted.length];
+  }
+  return {
+    aiMessage: 'That makes sense! Tell me a little more about that.',
+    japaneseTranslation: 'なるほど、よく分かります！もう少し詳しく教えてください。',
+    hints: scenario.initialHints.slice(0, 3),
+  };
+}
+
+function computeTokenOverlap(a: string, b: string): number {
+  const tokenize = (s: string) =>
+    new Set(
+      s
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length > 1)
+    );
+  const tokensA = tokenize(a);
+  const tokensB = tokenize(b);
+  if (tokensA.size === 0 || tokensB.size === 0) return 0;
+  let match = 0;
+  for (const t of tokensA) {
+    if (tokensB.has(t)) match += 1;
+  }
+  return match / Math.min(tokensA.size, tokensB.size);
+}
+
+export class DemoConversationClient implements AiConversationClient {
+  readonly kind = 'demo' as const;
+
+  async sendTurn(params: SendTurnParams): Promise<GeminiTurnResponse> {
+    const userText =
+      params.input.type === 'text'
+        ? params.input.text.trim()
+        : params.currentMode === 'coach'
+          ? params.pendingCoachTarget ?? params.scenario.initialHints[0]?.english ?? 'Could I switch to oat milk?'
+          : params.scenario.initialHints[0]?.english ?? 'Can I get an iced latte, please?';
+
+    const modelTurnsSoFar = params.history.filter((h) => h.role === 'model').length;
+    const isJapaneseInput = containsJapanese(userText);
+
+    if (isJapaneseInput) {
+      const tpl = selectCoachTemplate(userText, params.scenario);
+      return {
+        mode: 'coach',
+        detectedLanguage: 'ja',
+        userTranscript: userText,
+        aiMessage: 'ナイス質問！言いたいことに近い英語を2案用意しました。どちらか声に出してみましょう。',
+        japaneseTranslation: tpl.explanation,
+        suggestedResponses: [
+          { english: tpl.simple, japanese: 'まずは簡単な表現で言ってみる' },
+          { english: tpl.natural, japanese: 'より自然な表現で言ってみる' },
+          { english: 'Let me try saying it!', japanese: '声に出して試してみる' },
+        ],
+        coachAdvice: {
+          simpleOption: { english: tpl.simple, japaneseNote: tpl.simpleNote },
+          naturalOption: { english: tpl.natural, japaneseNote: tpl.naturalNote },
+          explanation: tpl.explanation,
+          repeatPrompt: 'どちらか好きな方を声に出して（または入力して）リピートすると会話に戻ります！',
+        },
+        grammarFeedback: null,
+        extractedPhrase: {
+          english: tpl.natural,
+          japanese: tpl.japanese,
+          simpleAlternative: tpl.simple,
+          nuanceNote: tpl.nuanceNote,
+        },
+        coachRepeatPassed: false,
+      };
+    }
+
+    const nextReply = getNextRoleplayReply(params.scenario, Math.max(0, modelTurnsSoFar - 1));
+    const completingCoach = params.currentMode === 'coach';
+
+    return {
+      mode: 'roleplay',
+      detectedLanguage: 'en',
+      userTranscript: userText,
+      aiMessage: nextReply.aiMessage,
+      japaneseTranslation: nextReply.japaneseTranslation,
+      suggestedResponses: nextReply.hints,
+      coachAdvice: null,
+      grammarFeedback: completingCoach
+        ? {
+            original: userText,
+            corrected: userText,
+            naturalAlternative: params.pendingCoachTarget ?? userText,
+            explanationJa: 'ばっちり声に出せました！それではロールプレイの続きに戻りましょう。',
+            isGreat: true,
+          }
+        : {
+            original: userText,
+            corrected: userText,
+            naturalAlternative: nextReply.hints[0]?.english ?? userText,
+            explanationJa:
+              params.input.type === 'audio'
+                ? 'デモモードでは音声の精密添削は省略しています。設定画面でGemini APIキーを入れると実際の音声認識・文法添削が使えます。'
+                : 'しっかり意図が伝わる英語です！この調子でもう1ターン続けてみましょう。',
+            isGreat: true,
+          },
+      extractedPhrase: null,
+      coachRepeatPassed: completingCoach,
+    };
+  }
+
+  async evaluateReview(params: EvaluateReviewParams) {
+    if (params.input.type === 'audio') {
+      return {
+        passed: true,
+        userTranscript: params.phrase.english,
+        feedbackJa: 'デモモードで確認しました！APIキーを設定すると実際の音声発話から自動判定します。',
+        naturalExample: params.phrase.english,
+      };
+    }
+
+    const text = params.input.text.trim();
+    const overlapMain = computeTokenOverlap(text, params.phrase.english);
+    const overlapAlt = params.phrase.simpleAlternative
+      ? computeTokenOverlap(text, params.phrase.simpleAlternative)
+      : 0;
+    const passed = Math.max(overlapMain, overlapAlt) >= 0.4;
+
+    return {
+      passed,
+      userTranscript: text,
+      feedbackJa: passed
+        ? 'バッチリ言えています！リズムよく口から出ていますね。'
+        : `あと少し！「${params.phrase.english}」を声に出して思い出してみましょう。`,
+      naturalExample: params.phrase.english,
+    };
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "KoeTalk - 初心者向けAI英会話",
+  "short_name": "KoeTalk",
+  "description": "音読ウォームアップ・日本語ヘルプ付きロールプレイ・3分復習で挫折しないAI英会話PWA",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF8F4",
+  "theme_color": "#FAF8F4",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

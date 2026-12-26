@@ -1,0 +1,318 @@
+import { upsertPhrase } from '../phrasebook/phrasebook';
+import type {
+  AppSettings,
+  ChatMessage,
+  DifficultyLevel,
+  PhraseItem,
+  ScenarioCategory,
+  SessionRecord,
+} from '../types';
+
+export type BackupPreferences = Omit<AppSettings, 'geminiApiKey'>;
+
+export type KoeTalkBackupV1 = {
+  schema: 'koetalk-backup';
+  version: 1;
+  exportedAt: string;
+  phrases: PhraseItem[];
+  sessions: SessionRecord[];
+  preferences: BackupPreferences;
+};
+
+const VALID_CATEGORIES = new Set<ScenarioCategory>(['daily', 'travel', 'business', 'freetalk']);
+const VALID_LEVELS = new Set<DifficultyLevel>(['beginner', 'intermediate', 'advanced']);
+const VALID_SOURCES = new Set<PhraseItem['source']>(['coach', 'feedback', 'manual']);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asFiniteNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function asMasteryLevel(value: unknown): 0 | 1 | 2 | 3 {
+  if (value === 1 || value === 2 || value === 3) return value;
+  return 0;
+}
+
+function pickPreferences(raw: unknown): BackupPreferences {
+  const src = isRecord(raw) ? raw : {};
+  const speechRate = asFiniteNumber(src.speechRate, 0.95);
+  const clampedRate = Math.min(1.5, Math.max(0.6, speechRate));
+
+  return {
+    geminiModel:
+      typeof src.geminiModel === 'string' && src.geminiModel.trim()
+        ? src.geminiModel.trim()
+        : 'gemini-3.5-flash-lite',
+    speechRate: clampedRate,
+    showSubtitles: typeof src.showSubtitles === 'boolean' ? src.showSubtitles : true,
+    showJapaneseTranslation:
+      typeof src.showJapaneseTranslation === 'boolean' ? src.showJapaneseTranslation : true,
+    autoPlayAiVoice: typeof src.autoPlayAiVoice === 'boolean' ? src.autoPlayAiVoice : true,
+    pttInputMode: src.pttInputMode === 'toggle' ? 'toggle' : 'hold',
+  };
+}
+
+function normalizePhrase(raw: unknown, fallbackTime: number): PhraseItem | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.english !== 'string' ||
+    !raw.english.trim() ||
+    typeof raw.japanese !== 'string' ||
+    !raw.japanese.trim()
+  ) {
+    return null;
+  }
+
+  const createdAt = asFiniteNumber(raw.createdAt, fallbackTime);
+  const source =
+    typeof raw.source === 'string' && VALID_SOURCES.has(raw.source as PhraseItem['source'])
+      ? (raw.source as PhraseItem['source'])
+      : 'coach';
+
+  return {
+    id: raw.id.trim(),
+    english: raw.english.trim(),
+    japanese: raw.japanese.trim(),
+    simpleAlternative:
+      typeof raw.simpleAlternative === 'string' && raw.simpleAlternative.trim()
+        ? raw.simpleAlternative.trim()
+        : undefined,
+    nuanceNote: typeof raw.nuanceNote === 'string' ? raw.nuanceNote.trim() : '',
+    scenarioId:
+      typeof raw.scenarioId === 'string' && raw.scenarioId.trim() ? raw.scenarioId.trim() : 'custom',
+    scenarioTitleJa:
+      typeof raw.scenarioTitleJa === 'string' && raw.scenarioTitleJa.trim()
+        ? raw.scenarioTitleJa.trim()
+        : '保存フレーズ',
+    source,
+    createdAt,
+    lastReviewedAt:
+      typeof raw.lastReviewedAt === 'number' && Number.isFinite(raw.lastReviewedAt)
+        ? raw.lastReviewedAt
+        : null,
+    nextReviewAt: asFiniteNumber(raw.nextReviewAt, createdAt),
+    reviewCount: Math.max(0, Math.floor(asFiniteNumber(raw.reviewCount, 0))),
+    masteryLevel: asMasteryLevel(raw.masteryLevel),
+  };
+}
+
+function normalizeMessage(raw: unknown, fallbackTime: number): ChatMessage | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.id !== 'string' || typeof raw.text !== 'string') return null;
+
+  const sender =
+    raw.sender === 'user' || raw.sender === 'coach' || raw.sender === 'ai' ? raw.sender : 'ai';
+  const mode = raw.mode === 'coach' ? 'coach' : 'roleplay';
+
+  return {
+    id: raw.id,
+    sender,
+    text: raw.text,
+    japaneseTranslation:
+      typeof raw.japaneseTranslation === 'string' ? raw.japaneseTranslation : undefined,
+    timestamp: asFiniteNumber(raw.timestamp, fallbackTime),
+    mode,
+    savedPhraseId: typeof raw.savedPhraseId === 'string' ? raw.savedPhraseId : undefined,
+    grammarFeedback: isRecord(raw.grammarFeedback)
+      ? (raw.grammarFeedback as ChatMessage['grammarFeedback'])
+      : undefined,
+    coachAdvice: isRecord(raw.coachAdvice)
+      ? (raw.coachAdvice as ChatMessage['coachAdvice'])
+      : undefined,
+  };
+}
+
+function normalizeSession(raw: unknown, fallbackTime: number): SessionRecord | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.scenarioId !== 'string' ||
+    !raw.scenarioId.trim() ||
+    typeof raw.scenarioTitleJa !== 'string' ||
+    !raw.scenarioTitleJa.trim() ||
+    !Array.isArray(raw.messages)
+  ) {
+    return null;
+  }
+
+  const startedAt = asFiniteNumber(raw.startedAt, fallbackTime);
+  const category =
+    typeof raw.category === 'string' && VALID_CATEGORIES.has(raw.category as ScenarioCategory)
+      ? (raw.category as ScenarioCategory)
+      : 'daily';
+  const level =
+    typeof raw.level === 'string' && VALID_LEVELS.has(raw.level as DifficultyLevel)
+      ? (raw.level as DifficultyLevel)
+      : 'beginner';
+
+  const messages = raw.messages
+    .map((m) => normalizeMessage(m, startedAt))
+    .filter((m): m is ChatMessage => m !== null);
+
+  return {
+    id: raw.id.trim(),
+    scenarioId: raw.scenarioId.trim(),
+    scenarioTitleJa: raw.scenarioTitleJa.trim(),
+    category,
+    level,
+    startedAt,
+    endedAt: asFiniteNumber(raw.endedAt, startedAt),
+    messages,
+    userTurnCount: Math.max(0, Math.floor(asFiniteNumber(raw.userTurnCount, 0))),
+    coachHelpCount: Math.max(0, Math.floor(asFiniteNumber(raw.coachHelpCount, 0))),
+    savedPhraseCount: Math.max(0, Math.floor(asFiniteNumber(raw.savedPhraseCount, 0))),
+  };
+}
+
+export function createBackupPayload(
+  data: {
+    phrases: PhraseItem[];
+    sessions: SessionRecord[];
+    settings: AppSettings;
+  },
+  now = new Date()
+): KoeTalkBackupV1 {
+  const { geminiApiKey: _omitApiKey, ...safePreferences } = data.settings;
+  void _omitApiKey;
+
+  return {
+    schema: 'koetalk-backup',
+    version: 1,
+    exportedAt: now.toISOString(),
+    phrases: data.phrases,
+    sessions: data.sessions,
+    preferences: {
+      geminiModel: safePreferences.geminiModel,
+      speechRate: safePreferences.speechRate,
+      showSubtitles: safePreferences.showSubtitles,
+      showJapaneseTranslation: safePreferences.showJapaneseTranslation,
+      autoPlayAiVoice: safePreferences.autoPlayAiVoice,
+      pttInputMode: safePreferences.pttInputMode,
+    },
+  };
+}
+
+export function serializeBackup(
+  data: {
+    phrases: PhraseItem[];
+    sessions: SessionRecord[];
+    settings: AppSettings;
+  },
+  now = new Date()
+): string {
+  return JSON.stringify(createBackupPayload(data, now), null, 2);
+}
+
+export function parseBackupJson(
+  rawText: string
+): { ok: true; data: KoeTalkBackupV1 } | { ok: false; error: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    return {
+      ok: false,
+      error: 'JSONファイルの形式が正しくありません。KoeTalkから書き出したファイルを選択してください。',
+    };
+  }
+
+  if (!isRecord(parsed)) {
+    return {
+      ok: false,
+      error: 'バックアップデータの構造が正しくありません。',
+    };
+  }
+
+  if (parsed.schema !== 'koetalk-backup') {
+    return {
+      ok: false,
+      error: 'KoeTalkのバックアップファイルではないようです（schema不一致）。',
+    };
+  }
+
+  if (parsed.version !== 1) {
+    return {
+      ok: false,
+      error: `未対応のバックアップバージョンです（version: ${String(parsed.version)}）。`,
+    };
+  }
+
+  if (!Array.isArray(parsed.phrases) || !Array.isArray(parsed.sessions)) {
+    return {
+      ok: false,
+      error: 'フレーズ帳または会話履歴のデータが見つかりません。',
+    };
+  }
+
+  const fallbackTime = Date.now();
+  const phrases = parsed.phrases
+    .map((item) => normalizePhrase(item, fallbackTime))
+    .filter((item): item is PhraseItem => item !== null);
+  const sessions = parsed.sessions
+    .map((item) => normalizeSession(item, fallbackTime))
+    .filter((item): item is SessionRecord => item !== null);
+
+  return {
+    ok: true,
+    data: {
+      schema: 'koetalk-backup',
+      version: 1,
+      exportedAt:
+        typeof parsed.exportedAt === 'string' && parsed.exportedAt
+          ? parsed.exportedAt
+          : new Date(fallbackTime).toISOString(),
+      phrases,
+      sessions,
+      preferences: pickPreferences(parsed.preferences),
+    },
+  };
+}
+
+export function mergeRestoredPhrases(
+  existing: PhraseItem[],
+  incoming: PhraseItem[]
+): { merged: PhraseItem[]; addedCount: number; updatedCount: number } {
+  let merged = [...existing];
+  let addedCount = 0;
+  let updatedCount = 0;
+
+  for (const item of incoming) {
+    const result = upsertPhrase(merged, item);
+    merged = result.phrases;
+    if (result.isNew) {
+      addedCount += 1;
+    } else {
+      updatedCount += 1;
+    }
+  }
+
+  merged.sort((a, b) => b.createdAt - a.createdAt);
+  return { merged, addedCount, updatedCount };
+}
+
+export function mergeRestoredSessions(
+  existing: SessionRecord[],
+  incoming: SessionRecord[]
+): { merged: SessionRecord[]; addedCount: number } {
+  const byId = new Map<string, SessionRecord>();
+  for (const item of existing) {
+    byId.set(item.id, item);
+  }
+
+  let addedCount = 0;
+  for (const item of incoming) {
+    if (!byId.has(item.id)) {
+      byId.set(item.id, item);
+      addedCount += 1;
+    }
+  }
+
+  const merged = Array.from(byId.values()).sort((a, b) => b.startedAt - a.startedAt);
+  return { merged, addedCount };
+}

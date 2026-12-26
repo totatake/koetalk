@@ -1,0 +1,60 @@
+:root {
+  /* Color Palette — Warm Alabaster, Terracotta Coral, Calm Sage */
+  --bg-ambient: #f0ebe2;
+  --bg-canvas: #faf8f4;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4efe8;
+  --bg-pressed: #ebe5dc;
+
+  --ink-primary: #1e1d1b;
+  --ink-secondary: #5c5850;
+  --ink-tertiary: #847e74;
+  --ink-inverse: #ffffff;
+
+  --line-soft: #e9e3d9;
+  --line-strong: #d7cfc2;
+
+  --accent-coral: #d95d39;
+  --accent-coral-hover: #c44c2b;
+  --accent-coral-soft: #fdf0eb;
+  --accent-coral-border: #f0cbbd;
+
+  --coach-bg: #edf6f2;
+  --coach-bg-card: #ffffff;
+  --coach-ink: #1b634e;
+  --coach-border: #c5e0d4;
+  --coach-soft: #d9ede5;
+
+  --warn-bg: #fef7e8;
+  --warn-ink: #8a5a11;
+  --warn-border: #f0dab0;
+
+  --danger-bg: #fdf1f0;
+  --danger-ink: #a63228;
+  --danger-border: #efc8c4;
+
+  /* Typography */
+  --font-display: 'Plus Jakarta Sans', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'Noto Sans JP', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Radii */
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(30, 29, 27, 0.05);
+  --shadow-sm: 0 3px 10px rgba(30, 29, 27, 0.06);
+  --shadow-md: 0 8px 24px rgba(30, 29, 27, 0.08);
+  --shadow-ptt: 0 8px 22px rgba(217, 93, 57, 0.3);
+  --shadow-frame: 0 24px 60px rgba(30, 29, 27, 0.12);
+
+  /* Safe areas */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* Transitions */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}

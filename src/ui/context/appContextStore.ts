@@ -1,0 +1,39 @@
+import { createContext, useContext } from 'react';
+import type { KoeTalkBackupV1 } from '../../core/backup/backup';
+import type { AiConversationClient } from '../../core/gemini/client';
+import type { AppSettings, PhraseItem, SessionRecord } from '../../core/types';
+import type { AudioPlayer } from '../../ports/AudioPlayer';
+import type { AudioRecorder } from '../../ports/AudioRecorder';
+
+export type AppContextValue = {
+  isReady: boolean;
+  phrases: PhraseItem[];
+  sessions: SessionRecord[];
+  settings: AppSettings;
+  isLiveMode: boolean;
+  recorder: AudioRecorder;
+  player: AudioPlayer;
+  getAiClient: () => AiConversationClient;
+  addOrUpdatePhrase: (phrase: PhraseItem) => Promise<{ saved: PhraseItem; isNew: boolean }>;
+  recordPhraseReview: (phraseId: string, passed: boolean) => Promise<PhraseItem | null>;
+  removePhrase: (id: string) => Promise<void>;
+  seedSamplePhrases: () => Promise<void>;
+  saveCompletedSession: (session: SessionRecord) => Promise<void>;
+  removeSession: (id: string) => Promise<void>;
+  updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
+  exportBackupJson: () => string;
+  importBackupData: (
+    backup: KoeTalkBackupV1
+  ) => Promise<{ addedPhrases: number; addedSessions: number }>;
+  clearLocalStudyData: () => Promise<void>;
+};
+
+export const AppContext = createContext<AppContextValue | null>(null);
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) {
+    throw new Error('useApp must be used inside AppProvider');
+  }
+  return ctx;
+}

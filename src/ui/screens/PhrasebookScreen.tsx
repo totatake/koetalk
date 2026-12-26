@@ -1,0 +1,158 @@
+import { useState } from 'react';
+import { useApp } from '../context/appContextStore';
+import { BookOpenIcon, SparklesIcon, TrashIcon, VolumeIcon } from '../components/Icons';
+
+type PhrasebookScreenProps = {
+  onStartReview: () => void;
+};
+
+type PhraseFilter = 'all' | 'due' | 'mastered';
+
+export function PhrasebookScreen({ onStartReview }: PhrasebookScreenProps) {
+  const { phrases, removePhrase, seedSamplePhrases, player, settings } = useApp();
+  const [filter, setFilter] = useState<PhraseFilter>('all');
+  const [now] = useState(() => Date.now());
+  const filtered = phrases.filter((item) => {
+    if (filter === 'due') return item.nextReviewAt <= now;
+    if (filter === 'mastered') return item.masteryLevel >= 2;
+    return true;
+  });
+
+  const dueCount = phrases.filter((item) => item.nextReviewAt <= now).length;
+
+  return (
+    <main className="screen-scroll screen-scroll--with-nav">
+      <header className="home-header" style={{ marginBottom: 14 }}>
+        <div>
+          <h1 className="home-title" style={{ fontSize: 21 }}>
+            フレーズ帳
+          </h1>
+          <p className="home-subtitle">
+            全 {phrases.length} 件 · 復習待ち {dueCount} 件
+          </p>
+        </div>
+
+        {phrases.length > 0 && (
+          <button
+            id="phrasebook-start-review"
+            type="button"
+            className="scenario-card__start"
+            onClick={() => {
+              player.unlock?.();
+              onStartReview();
+            }}
+          >
+            <SparklesIcon size={14} />
+            3分復習
+          </button>
+        )}
+      </header>
+
+      <div className="chip-tabs" role="tablist" aria-label="フレーズ絞り込み">
+        {(
+          [
+            { id: 'all', label: 'すべて' },
+            { id: 'due', label: '復習待ち' },
+            { id: 'mastered', label: '定着済み' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={filter === tab.id}
+            className={`chip-tab ${filter === tab.id ? 'chip-tab--active' : ''}`}
+            onClick={() => setFilter(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="empty-state">
+          <BookOpenIcon size={26} style={{ color: 'var(--ink-tertiary)' }} />
+          <p style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
+            {phrases.length === 0
+              ? 'まだ保存されたフレーズはありません'
+              : '該当するフレーズがありません'}
+          </p>
+          <p style={{ fontSize: 13 }}>
+            会話中に日本語で聞くと、その表現が自動でここに追加されます。
+          </p>
+          {phrases.length === 0 && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void seedSamplePhrases()}
+            >
+              サンプル3フレーズを追加する
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="stack-md">
+          {filtered.map((item) => (
+            <article key={item.id} className="phrase-card">
+              <div className="row-between">
+                <span className="level-badge">{item.scenarioTitleJa}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span className="mastery-dots" aria-label={`定着度 ${item.masteryLevel}/3`}>
+                    {[0, 1, 2].map((dot) => (
+                      <span
+                        key={dot}
+                        className={`mastery-dot ${dot < item.masteryLevel ? 'mastery-dot--filled' : ''}`}
+                      />
+                    ))}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-text"
+                    aria-label={`${item.english}を削除`}
+                    onClick={() => void removePhrase(item.id)}
+                    style={{ color: 'var(--ink-tertiary)' }}
+                  >
+                    <TrashIcon size={15} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                <div>
+                  <p style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>
+                    {item.english}
+                  </p>
+                  <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                    {item.japanese}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="音声を再生"
+                  onClick={() => {
+                    player.unlock?.();
+                    void player.speakText(item.english, 'en-US', {
+                      rate: settings.speechRate,
+                    });
+                  }}
+                >
+                  <VolumeIcon size={16} />
+                </button>
+              </div>
+
+              {item.simpleAlternative && (
+                <p style={{ fontSize: 12, color: 'var(--coach-ink)' }}>
+                  シンプル版: {item.simpleAlternative}
+                </p>
+              )}
+              <p style={{ fontSize: 12, color: 'var(--ink-tertiary)', lineHeight: 1.45 }}>
+                {item.nuanceNote}
+              </p>
+            </article>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}

@@ -1,0 +1,146 @@
+export type ScenarioCategory = 'daily' | 'travel' | 'business' | 'freetalk';
+
+export type DifficultyLevel = 'beginner' | 'intermediate' | 'advanced';
+
+export type WarmupPhrase = {
+  id: string;
+  english: string;
+  japanese: string;
+  tipJa: string;
+};
+
+export type SuggestedResponse = {
+  english: string;
+  japanese: string;
+};
+
+export type Scenario = {
+  id: string;
+  titleJa: string;
+  titleEn: string;
+  category: ScenarioCategory;
+  level: DifficultyLevel;
+  estimatedMinutes: number;
+  descriptionJa: string;
+  aiRole: string;
+  aiPersonaPrompt: string;
+  openingMessageEn: string;
+  openingMessageJa: string;
+  initialHints: SuggestedResponse[];
+  warmupPhrases: WarmupPhrase[];
+};
+
+export type CoachOption = {
+  english: string;
+  japaneseNote: string;
+};
+
+export type CoachAdvice = {
+  simpleOption: CoachOption;
+  naturalOption: CoachOption;
+  explanation: string;
+  repeatPrompt: string;
+};
+
+export type GrammarFeedback = {
+  original: string;
+  corrected: string;
+  naturalAlternative: string;
+  explanationJa: string;
+  isGreat: boolean;
+};
+
+export type ExtractedPhrase = {
+  english: string;
+  japanese: string;
+  simpleAlternative?: string;
+  nuanceNote: string;
+};
+
+export type ConversationMode = 'roleplay' | 'coach';
+
+export type GeminiTurnResponse = {
+  mode: ConversationMode;
+  detectedLanguage: 'en' | 'ja' | 'mixed';
+  userTranscript: string;
+  aiMessage: string;
+  japaneseTranslation: string;
+  suggestedResponses: SuggestedResponse[];
+  coachAdvice: CoachAdvice | null;
+  grammarFeedback: GrammarFeedback | null;
+  extractedPhrase: ExtractedPhrase | null;
+  coachRepeatPassed: boolean;
+};
+
+export type ReviewEvalResponse = {
+  passed: boolean;
+  userTranscript: string;
+  feedbackJa: string;
+  naturalExample: string;
+};
+
+export type TurnInput =
+  | { type: 'audio'; base64: string; mimeType: string; durationMs: number }
+  | { type: 'text'; text: string };
+
+export type ChatMessage = {
+  id: string;
+  sender: 'ai' | 'user' | 'coach';
+  text: string;
+  japaneseTranslation?: string;
+  timestamp: number;
+  mode: ConversationMode;
+  grammarFeedback?: GrammarFeedback;
+  coachAdvice?: CoachAdvice;
+  savedPhraseId?: string;
+};
+
+export type PhraseItem = {
+  id: string;
+  english: string;
+  japanese: string;
+  simpleAlternative?: string;
+  nuanceNote: string;
+  scenarioId: string;
+  scenarioTitleJa: string;
+  source: 'coach' | 'feedback' | 'manual';
+  createdAt: number;
+  lastReviewedAt: number | null;
+  nextReviewAt: number;
+  reviewCount: number;
+  masteryLevel: 0 | 1 | 2 | 3;
+};
+
+export type SessionRecord = {
+  id: string;
+  scenarioId: string;
+  scenarioTitleJa: string;
+  category: ScenarioCategory;
+  level: DifficultyLevel;
+  startedAt: number;
+  endedAt: number;
+  messages: ChatMessage[];
+  userTurnCount: number;
+  coachHelpCount: number;
+  savedPhraseCount: number;
+};
+
+export type AppSettings = {
+  geminiApiKey: string;
+  geminiModel: string;
+  speechRate: number;
+  showSubtitles: boolean;
+  showJapaneseTranslation: boolean;
+  autoPlayAiVoice: boolean;
+  pttInputMode: 'hold' | 'toggle';
+};
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  geminiApiKey: '',
+  geminiModel: 'gemini-3.5-flash-lite',
+  speechRate: 0.95,
+  showSubtitles: true,
+  showJapaneseTranslation: true,
+  autoPlayAiVoice: true,
+  pttInputMode: 'hold',
+};
