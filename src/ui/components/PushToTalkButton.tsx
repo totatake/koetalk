@@ -310,28 +310,6 @@ export function PushToTalkButton({
 
   return (
     <div className="ptt-container">
-      {recording && (
-        <div className="ptt-recording-banner" role="status" aria-live="polite">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <div className="ptt-waveform" aria-hidden="true">
-              {barHeights.map((h, i) => (
-                <span key={i} className="ptt-waveform__bar" style={{ height: h }} />
-              ))}
-            </div>
-            <span>録音中 {elapsedSec.toFixed(1)}s</span>
-          </div>
-          <button
-            type="button"
-            className="btn-text"
-            onClick={() => void cancelRecording()}
-            style={{ color: 'var(--accent-coral)' }}
-          >
-            <XIcon size={14} />
-            キャンセル
-          </button>
-        </div>
-      )}
-
       {!showMicButton ? (
         <form className="text-input-form" onSubmit={handleSubmit}>
           <button
@@ -366,6 +344,36 @@ export function PushToTalkButton({
         </form>
       ) : (
         <>
+          <div className="ptt-top-slot">
+            {recording ? (
+              <div className="ptt-recording-banner" role="status" aria-live="polite">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div className="ptt-waveform" aria-hidden="true">
+                    {barHeights.map((h, i) => (
+                      <span key={i} className="ptt-waveform__bar" style={{ height: h }} />
+                    ))}
+                  </div>
+                  <span>録音中 {elapsedSec.toFixed(1)}s</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn-text"
+                  onClick={() => void cancelRecording()}
+                  style={{ color: 'var(--accent-coral)' }}
+                >
+                  <XIcon size={14} />
+                  キャンセル
+                </button>
+              </div>
+            ) : (
+              <p className="ptt-caption">
+                {inputMode === 'hold'
+                  ? '押している間だけ録音（日本語のまま話してもOK）'
+                  : 'タップして録音開始（日本語のまま話してもOK）'}
+              </p>
+            )}
+          </div>
+
           <div className="ptt-row">
             <div className="ptt-left">
               {showJapaneseHelper && allowTextInput && (
@@ -374,7 +382,7 @@ export function PushToTalkButton({
                   type="button"
                   className="helper-ja-pill"
                   onClick={openJapaneseHelper}
-                  disabled={disabled}
+                  disabled={disabled || recording}
                 >
                   <HelpCircleIcon size={14} />
                   日本語で聞く
@@ -416,7 +424,7 @@ export function PushToTalkButton({
                     setTextOpen(true);
                     setTimeout(() => inputRef.current?.focus(), 40);
                   }}
-                  disabled={disabled}
+                  disabled={disabled || recording}
                   aria-label="テキスト入力に切替"
                   title="テキスト入力に切替"
                 >
@@ -425,26 +433,26 @@ export function PushToTalkButton({
               )}
             </div>
           </div>
-          <div className="ptt-caption-row">
-            <p className="ptt-caption">
-              {recording
-                ? inputMode === 'hold'
+
+          <div className="ptt-bottom-slot">
+            {recording ? (
+              <p className="ptt-caption ptt-caption--active">
+                {inputMode === 'hold'
                   ? '話し終わったら指を離して送信'
-                  : '話し終わったらもう一度タップして送信'
-                : inputMode === 'hold'
-                  ? '押している間だけ録音（日本語のまま話してもOK）'
-                  : 'タップして録音開始（日本語のまま話してもOK）'}
-            </p>
-            {onChangeInputMode && !recording && (
-              <button
-                id="ptt-mode-switch"
-                type="button"
-                className="ptt-mode-switch"
-                onClick={() => onChangeInputMode(inputMode === 'hold' ? 'toggle' : 'hold')}
-                disabled={disabled}
-              >
-                {inputMode === 'hold' ? '押しづらい時は「タップ録音」に切替' : '「長押し録音」に戻す'}
-              </button>
+                  : '話し終わったらもう一度タップして送信'}
+              </p>
+            ) : (
+              onChangeInputMode && (
+                <button
+                  id="ptt-mode-switch"
+                  type="button"
+                  className="ptt-mode-switch"
+                  onClick={() => onChangeInputMode(inputMode === 'hold' ? 'toggle' : 'hold')}
+                  disabled={disabled}
+                >
+                  {inputMode === 'hold' ? '押しづらい時は「タップ録音」に切替' : '「長押し録音」に戻す'}
+                </button>
+              )
             )}
           </div>
         </>
