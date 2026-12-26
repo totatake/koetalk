@@ -13,6 +13,7 @@ type PushToTalkButtonProps = {
   onTextSubmit?: (text: string) => void | Promise<void>;
   onError?: (message: string) => void;
   onBeforeRecord?: () => void;
+  onChangeInputMode?: (mode: 'hold' | 'toggle') => void;
   defaultTextOpen?: boolean;
 };
 
@@ -27,9 +28,11 @@ export function PushToTalkButton({
   onTextSubmit,
   onError,
   onBeforeRecord,
+  onChangeInputMode,
   defaultTextOpen = false,
 }: PushToTalkButtonProps) {
   const [recording, setRecording] = useState(false);
+  const [holding, setHolding] = useState(false);
   const [level, setLevel] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [textOpen, setTextOpen] = useState(defaultTextOpen);
@@ -37,8 +40,19 @@ export function PushToTalkButton({
 
   const timerRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const startingRef = useRef(false);
+  const releaseRequestedRef = useRef(false);
+  const unmountedRef = useRef(false);
+  const recordingRef = useRef(false);
+  const holdLockActiveRef = useRef(false);
   const activePointerRef = useRef<number | null>(null);
+
+  const showMicButton = !(textOpen && allowTextInput && Boolean(onTextSubmit));
+
+  useEffect(() => {
+    recordingRef.current = recording;
+  }, [recording]);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -47,8 +61,33 @@ export function PushToTalkButton({
     }
   }, []);
 
+  const beginHoldLock = useCallback(() => {
+    holdLockActiveRef.current = true;
+    setHolding(true);
+    if (typeof document !== 'undefined') {
+      document.body.classList.add('is-ptt-holding');
+    }
+    if (typeof window !== 'undefined') {
+      window.getSelection?.()?.removeAllRanges?.();
+    }
+  }, []);
+
+  const endHoldLock = useCallback(() => {
+    holdLockActiveRef.current = false;
+    setHolding(false);
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('is-ptt-holding');
+    }
+  }, []);
+
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
+      holdLockActiveRef.current = false;
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('is-ptt-holding');
+      }
       clearTimer();
       if (recorder.isRecording()) {
         void recorder.cancel();
@@ -57,27 +96,53 @@ export function PushToTalkButton({
   }, [clearTimer, recorder]);
 
   const startRecording = useCallback(async () => {
-    if (disabled || recording || startingRef.current) return;
+    if (disabled || recordingRef.current || startingRef.current) return;
     startingRef.current = true;
+    releaseRequestedRef.current = false;
     onBeforeRecord?.();
     try {
       await recorder.start((nextLevel) => setLevel(nextLevel));
+      if (unmountedRef.current) {
+        void recorder.cancel();
+        return;
+      }
+      if (releaseRequestedRef.current) {
+        releaseRequestedRef.current = false;
+        await recorder.cancel();
+        endHoldLock();
+        onError?.('録音が短すぎました。ボタンを押したまま少し長めに話してみてください。');
+        return;
+      }
       setRecording(true);
       setElapsedSec(0);
+      if (
+        inputMode === 'hold' &&
+        typeof navigator !== 'undefined' &&
+        typeof navigator.vibrate === 'function'
+      ) {
+        try {
+          navigator.vibrate(15);
+        } catch {
+          // Ignore unsupported vibration errors.
+        }
+      }
       const started = Date.now();
       clearTimer();
       timerRef.current = window.setInterval(() => {
         setElapsedSec((Date.now() - started) / 1000);
       }, 100);
     } catch (err) {
-      onError?.(err instanceof Error ? err.message : '録音を開始できませんでした。');
+      endHoldLock();
+      if (!unmountedRef.current) {
+        onError?.(err instanceof Error ? err.message : '録音を開始できませんでした。');
+      }
     } finally {
       startingRef.current = false;
     }
-  }, [clearTimer, disabled, onBeforeRecord, onError, recorder, recording]);
+  }, [clearTimer, disabled, endHoldLock, inputMode, onBeforeRecord, onError, recorder]);
 
   const stopAndSend = useCallback(async () => {
-    if (!recorder.isRecording() && !recording) return;
+    if (!recorder.isRecording() && !recordingRef.current) return;
     clearTimer();
     setRecording(false);
     setLevel(0);
@@ -87,14 +152,75 @@ export function PushToTalkButton({
     } catch (err) {
       onError?.(err instanceof Error ? err.message : '録音を処理できませんでした。');
     }
-  }, [clearTimer, onError, onRecorded, recorder, recording]);
+  }, [clearTimer, onError, onRecorded, recorder]);
 
   const cancelRecording = useCallback(async () => {
+    releaseRequestedRef.current = false;
+    endHoldLock();
     clearTimer();
     setRecording(false);
     setLevel(0);
     await recorder.cancel();
-  }, [clearTimer, recorder]);
+  }, [clearTimer, endHoldLock, recorder]);
+
+  // Global selection & blur guards while holding the mic button.
+  useEffect(() => {
+    const onSelectStart = (e: Event) => {
+      if (holdLockActiveRef.current) {
+        e.preventDefault();
+      }
+    };
+    const onWindowBlur = () => {
+      if (!holdLockActiveRef.current) return;
+      activePointerRef.current = null;
+      endHoldLock();
+      if (startingRef.current) {
+        releaseRequestedRef.current = true;
+      } else if (recordingRef.current || recorder.isRecording()) {
+        void stopAndSend();
+      }
+    };
+    document.addEventListener('selectstart', onSelectStart);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      document.removeEventListener('selectstart', onSelectStart);
+      window.removeEventListener('blur', onWindowBlur);
+      holdLockActiveRef.current = false;
+      document.body.classList.remove('is-ptt-holding');
+    };
+  }, [endHoldLock, inputMode, recorder, stopAndSend]);
+
+  // Native non-passive touch listeners to block Android Chrome long-press selection in hold mode.
+  useEffect(() => {
+    const btn = buttonRef.current;
+    if (!btn || !showMicButton) return;
+
+    const preventEvent = (e: Event) => {
+      e.preventDefault();
+    };
+    const onTouchStart = (e: TouchEvent) => {
+      e.preventDefault();
+      window.getSelection?.()?.removeAllRanges?.();
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      e.preventDefault();
+    };
+
+    btn.addEventListener('contextmenu', preventEvent);
+    btn.addEventListener('selectstart', preventEvent);
+    if (inputMode === 'hold') {
+      btn.addEventListener('touchstart', onTouchStart, { passive: false });
+      btn.addEventListener('touchmove', onTouchMove, { passive: false });
+    }
+    return () => {
+      btn.removeEventListener('contextmenu', preventEvent);
+      btn.removeEventListener('selectstart', preventEvent);
+      if (inputMode === 'hold') {
+        btn.removeEventListener('touchstart', onTouchStart);
+        btn.removeEventListener('touchmove', onTouchMove);
+      }
+    };
+  }, [inputMode, showMicButton]);
 
   // Desktop Space key shortcut when not typing in an input.
   useEffect(() => {
@@ -104,6 +230,7 @@ export function PushToTalkButton({
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       e.preventDefault();
       if (inputMode === 'hold') {
+        beginHoldLock();
         void startRecording();
       }
     };
@@ -111,7 +238,11 @@ export function PushToTalkButton({
       if (e.code !== 'Space' || inputMode !== 'hold') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (recording) {
+      endHoldLock();
+      if (startingRef.current) {
+        e.preventDefault();
+        releaseRequestedRef.current = true;
+      } else if (recordingRef.current || recorder.isRecording()) {
         e.preventDefault();
         void stopAndSend();
       }
@@ -122,22 +253,30 @@ export function PushToTalkButton({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [disabled, inputMode, recording, startRecording, stopAndSend, textOpen]);
+  }, [beginHoldLock, disabled, endHoldLock, inputMode, recorder, startRecording, stopAndSend, textOpen]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (disabled) return;
-    if (inputMode === 'toggle') return;
+    if (disabled || inputMode === 'toggle') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
+    beginHoldLock();
     activePointerRef.current = e.pointerId;
-    e.currentTarget.setPointerCapture?.(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // Ignore pointer capture failures on unsupported platforms.
+    }
     void startRecording();
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+  const handlePointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (inputMode === 'toggle') return;
-    if (activePointerRef.current !== null && e.pointerId !== activePointerRef.current) return;
+    if (activePointerRef.current === null || e.pointerId !== activePointerRef.current) return;
     activePointerRef.current = null;
-    if (recording || startingRef.current) {
+    endHoldLock();
+    if (startingRef.current) {
+      releaseRequestedRef.current = true;
+    } else if (recordingRef.current || recorder.isRecording()) {
       void stopAndSend();
     }
   };
@@ -193,7 +332,7 @@ export function PushToTalkButton({
         </div>
       )}
 
-      {textOpen && allowTextInput && onTextSubmit ? (
+      {!showMicButton ? (
         <form className="text-input-form" onSubmit={handleSubmit}>
           <button
             type="button"
@@ -244,9 +383,10 @@ export function PushToTalkButton({
             </div>
 
             <button
+              ref={buttonRef}
               id="ptt-mic-button"
               type="button"
-              className={`ptt-button ${recording ? 'ptt-button--recording' : ''}`}
+              className={`ptt-button ${recording ? 'ptt-button--recording' : holding ? 'ptt-button--pressing' : ''}`}
               disabled={disabled}
               aria-label={
                 recording
@@ -256,9 +396,11 @@ export function PushToTalkButton({
                     : 'タップして録音開始・停止'
               }
               onPointerDown={handlePointerDown}
-              onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
+              onPointerUp={handlePointerEnd}
+              onPointerCancel={handlePointerEnd}
+              onLostPointerCapture={handlePointerEnd}
               onContextMenu={(e) => e.preventDefault()}
+              onDragStart={(e) => e.preventDefault()}
               onClick={handleClick}
             >
               <MicIcon size={26} />
@@ -283,15 +425,28 @@ export function PushToTalkButton({
               )}
             </div>
           </div>
-          <p className="ptt-caption">
-            {recording
-              ? inputMode === 'hold'
-                ? '話し終わったら指を離して送信'
-                : '話し終わったらもう一度タップして送信'
-              : inputMode === 'hold'
-                ? '押している間だけ録音（日本語のまま話してもOK）'
-                : 'タップして録音開始（日本語のまま話してもOK）'}
-          </p>
+          <div className="ptt-caption-row">
+            <p className="ptt-caption">
+              {recording
+                ? inputMode === 'hold'
+                  ? '話し終わったら指を離して送信'
+                  : '話し終わったらもう一度タップして送信'
+                : inputMode === 'hold'
+                  ? '押している間だけ録音（日本語のまま話してもOK）'
+                  : 'タップして録音開始（日本語のまま話してもOK）'}
+            </p>
+            {onChangeInputMode && !recording && (
+              <button
+                id="ptt-mode-switch"
+                type="button"
+                className="ptt-mode-switch"
+                onClick={() => onChangeInputMode(inputMode === 'hold' ? 'toggle' : 'hold')}
+                disabled={disabled}
+              >
+                {inputMode === 'hold' ? '押しづらい時は「タップ録音」に切替' : '「長押し録音」に戻す'}
+              </button>
+            )}
+          </div>
         </>
       )}
     </div>

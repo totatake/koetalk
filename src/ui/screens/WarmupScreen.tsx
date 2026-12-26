@@ -13,7 +13,7 @@ type WarmupScreenProps = {
 };
 
 export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps) {
-  const { player, recorder, settings, getAiClient } = useApp();
+  const { player, recorder, settings, getAiClient, updateSettings } = useApp();
   const [index, setIndex] = useState(0);
   const [practicedIds, setPracticedIds] = useState<string[]>([]);
   const [evaluating, setEvaluating] = useState(false);
@@ -220,6 +220,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
             }}
             onRecorded={handleRecorded}
             onError={(msg) => setRecError(msg)}
+            onChangeInputMode={(mode) => void updateSettings({ pttInputMode: mode })}
           />
 
           <button

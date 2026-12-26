@@ -13,7 +13,7 @@ type ReviewScreenProps = {
 };
 
 export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
-  const { phrases, player, recorder, settings, getAiClient, recordPhraseReview } = useApp();
+  const { phrases, player, recorder, settings, getAiClient, recordPhraseReview, updateSettings } = useApp();
 
   // Freeze queue when screen mounts so SRS updates don't reshuffle mid-session.
   const [queue] = useState<PhraseItem[]>(() => selectQuickReviewQueue(phrases, Date.now(), 3));
@@ -406,6 +406,7 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
               }
               onTextSubmit={(text) => handleEvaluate({ type: 'text', text })}
               onError={(msg) => setError(msg)}
+              onChangeInputMode={(mode) => void updateSettings({ pttInputMode: mode })}
             />
           </div>
         )}

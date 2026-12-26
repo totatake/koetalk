@@ -36,12 +36,28 @@ button {
   border: none;
   background: transparent;
   padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 button:disabled {
   cursor: not-allowed;
   opacity: 0.52;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+body.is-ptt-holding,
+body.is-ptt-holding * {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
 }
 
 h1,
@@ -799,6 +815,9 @@ p {
   flex-direction: column;
   gap: 12px;
   align-items: center;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Roleplay Screen */
@@ -1073,6 +1092,9 @@ p {
   flex-direction: column;
   gap: 10px;
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Hint Chips Bar */
@@ -1143,6 +1165,9 @@ p {
   flex-direction: column;
   gap: 8px;
   align-items: center;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .ptt-row {
@@ -1182,8 +1207,8 @@ p {
 }
 
 .ptt-button {
-  width: 68px;
-  height: 68px;
+  width: 74px;
+  height: 74px;
   border-radius: 50%;
   background: var(--accent-coral);
   color: var(--ink-inverse);
@@ -1196,7 +1221,20 @@ p {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   transition: transform 0.14s var(--ease-out), background 0.14s var(--ease-out);
+}
+
+.ptt-button * {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ptt-button--pressing {
+  background: #c4462a;
+  transform: scale(1.05);
+  box-shadow: 0 0 0 7px rgba(217, 93, 57, 0.16), 0 6px 20px rgba(196, 70, 42, 0.3);
 }
 
 .ptt-button--recording {
@@ -1209,6 +1247,34 @@ p {
   font-size: 11.5px;
   color: var(--ink-tertiary);
   text-align: center;
+}
+
+.ptt-caption-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+}
+
+.ptt-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line-soft);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  transition: background 0.14s var(--ease-out), border-color 0.14s var(--ease-out), color 0.14s var(--ease-out);
+}
+
+.ptt-mode-switch:hover:not(:disabled) {
+  background: var(--accent-coral-soft);
+  border-color: var(--accent-coral-border);
+  color: var(--accent-coral);
 }
 
 .ptt-waveform {

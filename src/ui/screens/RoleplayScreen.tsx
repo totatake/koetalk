@@ -378,6 +378,7 @@ export function RoleplayScreen({
           onRecorded={handleRecorded}
           onTextSubmit={handleTextSubmit}
           onError={(msg) => setState((prev) => setConversationError(prev, msg))}
+          onChangeInputMode={(mode) => void updateSettings({ pttInputMode: mode })}
         />
       </footer>
 
