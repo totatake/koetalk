@@ -185,6 +185,66 @@ const ROLEPLAY_TURNS: Record<string, RoleplayReply[]> = {
       ],
     },
   ],
+  'airport-immigration': [
+    {
+      aiMessage: 'Got it, welcome! How long will you be staying in the country?',
+      japaneseTranslation: '分かりました、ようこそ！どのくらい滞在されますか？',
+      hints: [
+        { english: 'I will be staying for five days.', japanese: '5日間滞在します。' },
+        { english: 'Just for the weekend.', japanese: '週末だけです。' },
+        { english: 'Here is my return ticket.', japanese: '帰りのチケットはこちらです。' },
+      ],
+    },
+    {
+      aiMessage: 'Sounds great. And where are you staying during your trip?',
+      japaneseTranslation: 'いいですね。ご滞在中はどちらに宿泊されますか？',
+      hints: [
+        { english: 'At the Harbor View Hotel downtown.', japanese: 'ダウンタウンのハーバービューホテルです。' },
+        { english: 'At a friend’s house near the station.', japanese: '駅の近くの友達の家です。' },
+        { english: 'Here is the hotel address on my phone.', japanese: 'スマホにホテルの住所があります。' },
+      ],
+    },
+  ],
+  'business-intro': [
+    {
+      aiMessage: 'Oh nice! How long have you been working on that team?',
+      japaneseTranslation: 'いいですね！そのチームにはどのくらい在籍されていますか？',
+      hints: [
+        { english: 'About two years now.', japanese: 'もう2年ほどになります。' },
+        { english: 'I actually joined last month.', japanese: '実は先月入ったばかりです。' },
+        { english: 'How about you? What do you focus on?', japanese: 'あなたはどうですか？どんな担当ですか？' },
+      ],
+    },
+    {
+      aiMessage: 'Awesome! I am really looking forward to collaborating with you on this project.',
+      japaneseTranslation: '素晴らしいですね！このプロジェクトで一緒に協力できるのが楽しみです。',
+      hints: [
+        { english: 'Me too! Feel free to message me anytime.', japanese: '私もです！いつでも気軽に連絡してください。' },
+        { english: 'Same here, thank you!', japanese: 'こちらこそ、ありがとうございます！' },
+        { english: 'Should we schedule a quick sync next week?', japanese: '来週、軽く話す時間を入れましょうか？' },
+      ],
+    },
+  ],
+  'food-movies-favorites': [
+    {
+      aiMessage: 'That sounds awesome! What makes it your favorite?',
+      japaneseTranslation: 'すごくいいですね！どんなところが一番好きですか？',
+      hints: [
+        { english: 'It is easy to watch and makes me laugh.', japanese: '気楽に観られて笑えるところです。' },
+        { english: 'The music and atmosphere are amazing.', japanese: '音楽と雰囲気が最高なんです。' },
+        { english: 'What kind of movies do you usually like?', japanese: '普段はどんな映画が好きですか？' },
+      ],
+    },
+    {
+      aiMessage: 'I will definitely check that out! And what is your go-to snack when watching?',
+      japaneseTranslation: 'ぜひ観てみます！観るときの定番のおやつや飲み物は何ですか？',
+      hints: [
+        { english: 'Popcorn and iced tea, always!', japanese: 'いつもポップコーンとアイスティーです！' },
+        { english: 'Just hot coffee or chocolate.', japanese: '温かいコーヒーかチョコだけです。' },
+        { english: 'I like grabbing ramen after a movie.', japanese: '映画の後にラーメンを食べるのが好きです。' },
+      ],
+    },
+  ],
 };
 
 function selectCoachTemplate(text: string, scenario: Scenario): CoachTemplate {

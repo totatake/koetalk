@@ -5,7 +5,7 @@ import {
   LEVEL_LABELS,
   SCENARIOS,
 } from '../../core/scenarios/scenarios';
-import type { Scenario, ScenarioCategory } from '../../core/types';
+import type { DifficultyLevel, Scenario, ScenarioCategory } from '../../core/types';
 import { useApp } from '../context/appContextStore';
 import { ChevronRightIcon, ClockIcon, SparklesIcon } from '../components/Icons';
 
@@ -24,6 +24,13 @@ const CATEGORY_TABS: Array<{ id: ScenarioCategory | 'all'; label: string }> = [
   { id: 'all', label: 'すべて' },
 ];
 
+const LEVEL_TABS: Array<{ id: DifficultyLevel | 'all'; label: string }> = [
+  { id: 'all', label: '全レベル' },
+  { id: 'beginner', label: LEVEL_LABELS.beginner },
+  { id: 'intermediate', label: LEVEL_LABELS.intermediate },
+  { id: 'advanced', label: LEVEL_LABELS.advanced },
+];
+
 export function HomeScreen({
   onStartWarmup,
   onStartRoleplayDirect,
@@ -32,12 +39,22 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const { phrases, isLiveMode, seedSamplePhrases, player } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<ScenarioCategory | 'all'>('daily');
+  const [selectedLevel, setSelectedLevel] = useState<DifficultyLevel | 'all'>('all');
 
   const dueCount = countDuePhrases(phrases);
-  const filteredScenarios =
-    selectedCategory === 'all'
-      ? SCENARIOS
-      : SCENARIOS.filter((s) => s.category === selectedCategory);
+  const filteredScenarios = SCENARIOS.filter((s) => {
+    const matchCategory = selectedCategory === 'all' || s.category === selectedCategory;
+    const matchLevel = selectedLevel === 'all' || s.level === selectedLevel;
+    return matchCategory && matchLevel;
+  });
+
+  const handleRandomPick = () => {
+    const pool = filteredScenarios.length > 0 ? filteredScenarios : SCENARIOS;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (!pick) return;
+    player.unlock?.();
+    onStartWarmup(pick);
+  };
 
   const handleSeedAndReview = async () => {
     player.unlock?.();
@@ -133,7 +150,7 @@ export function HomeScreen({
       <section aria-label="シチュエーション選択">
         <div className="section-header">
           <h2 className="section-title">シチュエーションを選ぶ</h2>
-          <span className="section-hint">Step 1 音読 → Step 2 会話</span>
+          <span className="section-hint">全{SCENARIOS.length}シーン</span>
         </div>
 
         <div className="chip-tabs" role="tablist" aria-label="カテゴリ">
@@ -152,51 +169,97 @@ export function HomeScreen({
           ))}
         </div>
 
-        <div className="scenario-list">
-          {filteredScenarios.map((scenario) => (
-            <article key={scenario.id} className="scenario-card">
-              <div className="scenario-card__meta">
-                <span className={`level-badge level-badge--${scenario.level}`}>
-                  {LEVEL_LABELS[scenario.level]}
-                </span>
-                <span className="level-badge">{CATEGORY_LABELS[scenario.category]}</span>
-                <span className="scenario-card__time">
-                  <ClockIcon size={12} />
-                  約{scenario.estimatedMinutes}分
-                </span>
-              </div>
+        <div className="level-filter-row" aria-label="レベル絞り込み">
+          <div className="level-filter-pills" role="group" aria-label="難易度">
+            {LEVEL_TABS.map((lvl) => (
+              <button
+                key={lvl.id}
+                id={`level-pill-${lvl.id}`}
+                type="button"
+                className={`level-pill ${selectedLevel === lvl.id ? 'level-pill--active' : ''}`}
+                onClick={() => setSelectedLevel(lvl.id)}
+              >
+                {lvl.label}
+              </button>
+            ))}
+          </div>
 
-              <h3 className="scenario-card__title">{scenario.titleJa}</h3>
-              <p className="scenario-card__en">{scenario.titleEn}</p>
-              <p className="scenario-card__desc">{scenario.descriptionJa}</p>
-
-              <div className="scenario-card__actions">
-                <button
-                  type="button"
-                  className="btn-text"
-                  onClick={() => {
-                    player.unlock?.();
-                    onStartRoleplayDirect(scenario);
-                  }}
-                >
-                  すぐ会話する
-                </button>
-                <button
-                  id={`scenario-start-${scenario.id}`}
-                  type="button"
-                  className="scenario-card__start"
-                  onClick={() => {
-                    player.unlock?.();
-                    onStartWarmup(scenario);
-                  }}
-                >
-                  ウォームアップから
-                  <ChevronRightIcon size={16} />
-                </button>
-              </div>
-            </article>
-          ))}
+          <button
+            id="home-random-scenario-btn"
+            type="button"
+            className="random-pick-btn"
+            onClick={handleRandomPick}
+            title="表示中の中からランダムに選んで開始"
+          >
+            <SparklesIcon size={13} />
+            おまかせ
+          </button>
         </div>
+
+        {filteredScenarios.length === 0 ? (
+          <div className="empty-state" style={{ marginTop: 6 }}>
+            <p style={{ fontWeight: 700, color: 'var(--ink-primary)', fontSize: 14 }}>
+              この条件のシナリオはまだありません
+            </p>
+            <p style={{ fontSize: 12.5 }}>
+              レベルを「全レベル」に戻すと、このカテゴリの全シーンを表示できます。
+            </p>
+            <button
+              id="reset-level-filter-btn"
+              type="button"
+              className="btn-secondary"
+              onClick={() => setSelectedLevel('all')}
+            >
+              全レベルを表示する
+            </button>
+          </div>
+        ) : (
+          <div className="scenario-list">
+            {filteredScenarios.map((scenario) => (
+              <article key={scenario.id} className="scenario-card">
+                <div className="scenario-card__meta">
+                  <span className={`level-badge level-badge--${scenario.level}`}>
+                    {LEVEL_LABELS[scenario.level]}
+                  </span>
+                  <span className="level-badge">{CATEGORY_LABELS[scenario.category]}</span>
+                  <span className="scenario-card__time">
+                    <ClockIcon size={12} />
+                    約{scenario.estimatedMinutes}分
+                  </span>
+                </div>
+
+                <h3 className="scenario-card__title">{scenario.titleJa}</h3>
+                <p className="scenario-card__en">{scenario.titleEn}</p>
+                <p className="scenario-card__desc">{scenario.descriptionJa}</p>
+
+                <div className="scenario-card__actions">
+                  <button
+                    type="button"
+                    className="btn-text"
+                    onClick={() => {
+                      player.unlock?.();
+                      onStartRoleplayDirect(scenario);
+                    }}
+                  >
+                    すぐ会話する
+                  </button>
+                  <button
+                    id={`scenario-start-${scenario.id}`}
+                    type="button"
+                    className="scenario-card__start"
+                    onClick={() => {
+                      player.unlock?.();
+                      onStartWarmup(scenario);
+                    }}
+                  >
+                    ウォームアップから
+                    <ChevronRightIcon size={16} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
     </main>
   );

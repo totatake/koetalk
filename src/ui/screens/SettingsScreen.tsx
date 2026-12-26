@@ -9,7 +9,7 @@ import { useApp } from '../context/appContextStore';
 import { EyeIcon, EyeOffIcon, TrashIcon } from '../components/Icons';
 
 const PRESET_MODELS = [
-  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite（推奨・高速/低コスト）' },
+  { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite（推奨・高速）' },
   { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash（高精度）' },
   { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen（最新標準）' },
 ];
