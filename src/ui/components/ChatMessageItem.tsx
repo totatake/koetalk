@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ChatMessage, GrammarFeedback } from '../../core/types';
-import { BookmarkIcon, CheckIcon, VolumeIcon } from './Icons';
+import { BookmarkIcon, CheckIcon, MicIcon, VolumeIcon } from './Icons';
+import { PronunciationCard } from './PronunciationCard';
 
 type ChatMessageItemProps = {
   message: ChatMessage;
@@ -9,7 +10,14 @@ type ChatMessageItemProps = {
   speechRate: number;
   savedPhraseIds: string[];
   onSpeak: (text: string, lang: 'en-US' | 'ja-JP', rate?: number) => void;
+  onPlayRecording?: (audio: { base64: string; mimeType: string }) => void;
   onSaveFeedbackPhrase: (feedback: GrammarFeedback) => void;
+};
+
+const LANG_LABELS: Record<'en' | 'ja' | 'mixed', string> = {
+  en: '英語',
+  ja: '日本語',
+  mixed: '日英混在',
 };
 
 export function ChatMessageItem({
@@ -19,21 +27,56 @@ export function ChatMessageItem({
   speechRate,
   savedPhraseIds,
   onSpeak,
+  onPlayRecording,
   onSaveFeedbackPhrase,
 }: ChatMessageItemProps) {
   const [revealed, setRevealed] = useState(false);
 
   if (message.sender === 'user') {
     const fb = message.grammarFeedback;
+    const pf = message.pronunciationFeedback;
     const isAlreadySaved = Boolean(message.savedPhraseId && savedPhraseIds.includes(message.savedPhraseId));
+    const isAudio = message.inputKind === 'audio';
 
     return (
       <div className="msg-row msg-row--user">
+        {isAudio && (
+          <div className="user-msg-meta">
+            <span className="user-msg-meta__label">
+              <MicIcon size={11} />
+              認識結果
+              {message.detectedLanguage ? `（${LANG_LABELS[message.detectedLanguage]}）` : ''}
+            </span>
+            {message.recordedAudio && onPlayRecording && (
+              <button
+                type="button"
+                className="user-msg-meta__play"
+                onClick={() => onPlayRecording(message.recordedAudio!)}
+                aria-label="自分の録音を再生"
+              >
+                <VolumeIcon size={12} />
+                自分の声を聞く
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="msg-bubble msg-bubble--user">
           <p className={message.mode === 'roleplay' ? 'msg-bubble__en' : undefined} style={{ fontSize: 14.5 }}>
             {message.text}
           </p>
         </div>
+
+        {pf && (
+          <div className="user-card-wrap">
+            <PronunciationCard
+              feedback={pf}
+              targetEnglish={fb?.corrected && fb.corrected !== message.text ? fb.corrected : undefined}
+              spokenTranscript={fb?.corrected && fb.corrected !== message.text ? message.text : undefined}
+              onSpeakWord={(word) => onSpeak(word, 'en-US', 0.75)}
+            />
+          </div>
+        )}
 
         {fb && (
           <div className="feedback-card">
@@ -46,17 +89,31 @@ export function ChatMessageItem({
               ) : (
                 <span className="feedback-card__status--tip">より自然な言い換え</span>
               )}
-              {!isAlreadySaved && fb.naturalAlternative && (
-                <button
-                  type="button"
-                  className="btn-text"
-                  style={{ color: 'var(--accent-coral)', fontSize: 11.5 }}
-                  onClick={() => onSaveFeedbackPhrase(fb)}
-                >
-                  <BookmarkIcon size={13} />
-                  保存
-                </button>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                {fb.naturalAlternative && (
+                  <button
+                    type="button"
+                    className="btn-text"
+                    style={{ fontSize: 11.5 }}
+                    onClick={() => onSpeak(fb.naturalAlternative, 'en-US', 0.9)}
+                    aria-label="お手本を聞く"
+                  >
+                    <VolumeIcon size={13} />
+                    お手本
+                  </button>
+                )}
+                {!isAlreadySaved && fb.naturalAlternative && (
+                  <button
+                    type="button"
+                    className="btn-text"
+                    style={{ color: 'var(--accent-coral)', fontSize: 11.5 }}
+                    onClick={() => onSaveFeedbackPhrase(fb)}
+                  >
+                    <BookmarkIcon size={13} />
+                    保存
+                  </button>
+                )}
+              </div>
             </div>
             {fb.naturalAlternative && fb.naturalAlternative !== fb.original && (
               <p className="feedback-card__alt">{fb.naturalAlternative}</p>

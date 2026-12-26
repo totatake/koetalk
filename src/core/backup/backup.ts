@@ -108,6 +108,11 @@ function normalizeMessage(raw: unknown, fallbackTime: number): ChatMessage | nul
   const sender =
     raw.sender === 'user' || raw.sender === 'coach' || raw.sender === 'ai' ? raw.sender : 'ai';
   const mode = raw.mode === 'coach' ? 'coach' : 'roleplay';
+  const inputKind = raw.inputKind === 'audio' || raw.inputKind === 'text' ? raw.inputKind : undefined;
+  const detectedLanguage =
+    raw.detectedLanguage === 'en' || raw.detectedLanguage === 'ja' || raw.detectedLanguage === 'mixed'
+      ? raw.detectedLanguage
+      : undefined;
 
   return {
     id: raw.id,
@@ -117,9 +122,14 @@ function normalizeMessage(raw: unknown, fallbackTime: number): ChatMessage | nul
       typeof raw.japaneseTranslation === 'string' ? raw.japaneseTranslation : undefined,
     timestamp: asFiniteNumber(raw.timestamp, fallbackTime),
     mode,
+    inputKind,
+    detectedLanguage,
     savedPhraseId: typeof raw.savedPhraseId === 'string' ? raw.savedPhraseId : undefined,
     grammarFeedback: isRecord(raw.grammarFeedback)
       ? (raw.grammarFeedback as ChatMessage['grammarFeedback'])
+      : undefined,
+    pronunciationFeedback: isRecord(raw.pronunciationFeedback)
+      ? (raw.pronunciationFeedback as ChatMessage['pronunciationFeedback'])
       : undefined,
     coachAdvice: isRecord(raw.coachAdvice)
       ? (raw.coachAdvice as ChatMessage['coachAdvice'])

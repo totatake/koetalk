@@ -1,3 +1,56 @@
+const PRONUNCIATION_FEEDBACK_OBJECT_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    score: {
+      type: 'INTEGER',
+      description: 'Overall English pronunciation and intelligibility score from 0 to 100.',
+    },
+    clarityLabel: {
+      type: 'STRING',
+      enum: ['excellent', 'good', 'needs_work'],
+      description:
+        'Use "excellent" for 85+, "good" for 65-84, and "needs_work" when key sounds were hard to understand.',
+    },
+    summaryJa: {
+      type: 'STRING',
+      description:
+        '1-2 encouraging Japanese sentences summarizing clarity, rhythm, intonation, or stress.',
+    },
+    issues: {
+      type: 'ARRAY',
+      description:
+        'Up to 3 specific words or sounds to improve with mouth/tongue tips. Empty array when pronunciation is already clear.',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          word: {
+            type: 'STRING',
+            description: 'Target English word or short phrase to practice.',
+          },
+          heardAs: {
+            type: 'STRING',
+            description:
+              'How the word sounded or what phoneme was substituted (briefly in katakana/English/IPA).',
+          },
+          tipJa: {
+            type: 'STRING',
+            description: 'Concrete, friendly Japanese advice on tongue, lip, breath, or stress placement.',
+          },
+        },
+        required: ['word', 'heardAs', 'tipJa'],
+      },
+    },
+  },
+  required: ['score', 'clarityLabel', 'summaryJa', 'issues'],
+} as const;
+
+export const PRONUNCIATION_FEEDBACK_SCHEMA = {
+  ...PRONUNCIATION_FEEDBACK_OBJECT_SCHEMA,
+  nullable: true,
+  description:
+    'Pronunciation assessment populated ONLY when evaluating English spoken audio; null for typed text or Japanese coach help.',
+} as const;
+
 export const GEMINI_TURN_RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
@@ -14,7 +67,8 @@ export const GEMINI_TURN_RESPONSE_SCHEMA = {
     },
     userTranscript: {
       type: 'STRING',
-      description: 'Accurate transcription of what the user said in the audio or text.',
+      description:
+        'Literal transcription of what the user actually said in the audio or text without silently fixing mistakes.',
     },
     aiMessage: {
       type: 'STRING',
@@ -98,6 +152,7 @@ export const GEMINI_TURN_RESPONSE_SCHEMA = {
       },
       required: ['original', 'corrected', 'naturalAlternative', 'explanationJa', 'isGreat'],
     },
+    pronunciationFeedback: PRONUNCIATION_FEEDBACK_SCHEMA,
     extractedPhrase: {
       type: 'OBJECT',
       nullable: true,
@@ -133,6 +188,7 @@ export const GEMINI_TURN_RESPONSE_SCHEMA = {
     'suggestedResponses',
     'coachAdvice',
     'grammarFeedback',
+    'pronunciationFeedback',
     'extractedPhrase',
     'coachRepeatPassed',
   ],
@@ -147,7 +203,8 @@ export const REVIEW_EVAL_RESPONSE_SCHEMA = {
     },
     userTranscript: {
       type: 'STRING',
-      description: 'Accurate transcription of what the learner said or typed.',
+      description:
+        'Literal transcription of what the learner actually said or typed without silently fixing mistakes.',
     },
     feedbackJa: {
       type: 'STRING',
@@ -157,6 +214,23 @@ export const REVIEW_EVAL_RESPONSE_SCHEMA = {
       type: 'STRING',
       description: 'One natural English sentence matching the prompt meaning.',
     },
+    pronunciationFeedback: PRONUNCIATION_FEEDBACK_SCHEMA,
   },
-  required: ['passed', 'userTranscript', 'feedbackJa', 'naturalExample'],
+  required: ['passed', 'userTranscript', 'feedbackJa', 'naturalExample', 'pronunciationFeedback'],
+} as const;
+
+export const PRONUNCIATION_EVAL_RESPONSE_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    userTranscript: {
+      type: 'STRING',
+      description:
+        'Literal transcription of what the learner actually said in the audio without forcing it to match the target sentence.',
+    },
+    pronunciationFeedback: {
+      ...PRONUNCIATION_FEEDBACK_OBJECT_SCHEMA,
+      description: 'Detailed pronunciation assessment comparing the audio against the target phrase.',
+    },
+  },
+  required: ['userTranscript', 'pronunciationFeedback'],
 } as const;

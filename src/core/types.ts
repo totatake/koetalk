@@ -50,6 +50,24 @@ export type GrammarFeedback = {
   isGreat: boolean;
 };
 
+export type PronunciationIssue = {
+  word: string;
+  heardAs: string;
+  tipJa: string;
+};
+
+export type PronunciationFeedback = {
+  score: number;
+  clarityLabel: 'excellent' | 'good' | 'needs_work';
+  summaryJa: string;
+  issues: PronunciationIssue[];
+};
+
+export type PronunciationEvalResponse = {
+  userTranscript: string;
+  pronunciationFeedback: PronunciationFeedback;
+};
+
 export type ExtractedPhrase = {
   english: string;
   japanese: string;
@@ -68,6 +86,7 @@ export type GeminiTurnResponse = {
   suggestedResponses: SuggestedResponse[];
   coachAdvice: CoachAdvice | null;
   grammarFeedback: GrammarFeedback | null;
+  pronunciationFeedback: PronunciationFeedback | null;
   extractedPhrase: ExtractedPhrase | null;
   coachRepeatPassed: boolean;
 };
@@ -77,6 +96,7 @@ export type ReviewEvalResponse = {
   userTranscript: string;
   feedbackJa: string;
   naturalExample: string;
+  pronunciationFeedback: PronunciationFeedback | null;
 };
 
 export type TurnInput =
@@ -90,9 +110,13 @@ export type ChatMessage = {
   japaneseTranslation?: string;
   timestamp: number;
   mode: ConversationMode;
+  inputKind?: 'audio' | 'text';
+  detectedLanguage?: 'en' | 'ja' | 'mixed';
   grammarFeedback?: GrammarFeedback;
+  pronunciationFeedback?: PronunciationFeedback;
   coachAdvice?: CoachAdvice;
   savedPhraseId?: string;
+  recordedAudio?: { base64: string; mimeType: string };
 };
 
 export type PhraseItem = {

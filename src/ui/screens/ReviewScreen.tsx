@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { selectQuickReviewQueue } from '../../core/phrasebook/phrasebook';
+import { compareSpokenWords } from '../../core/pronunciation/wordMatch';
 import type { PhraseItem, ReviewEvalResponse, TurnInput } from '../../core/types';
 import { useApp } from '../context/appContextStore';
 import { CheckIcon, ChevronLeftIcon, SparklesIcon, VolumeIcon } from '../components/Icons';
+import { PronunciationCard } from '../components/PronunciationCard';
 import { PushToTalkButton } from '../components/PushToTalkButton';
 
 type ReviewScreenProps = {
@@ -19,16 +21,24 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
   const [revealed, setRevealed] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [evalResult, setEvalResult] = useState<ReviewEvalResponse | null>(null);
+  const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<Array<{ phrase: PhraseItem; passed: boolean }>>([]);
 
   const isComplete = currentIndex >= queue.length;
   const currentPhrase = queue[currentIndex];
 
+  const speak = (text: string, rate = settings.speechRate) => {
+    player.unlock?.();
+    void player.speakText(text, 'en-US', { rate });
+  };
+
   const handleEvaluate = async (input: TurnInput) => {
     if (!currentPhrase || evaluating) return;
     setError(null);
     setEvaluating(true);
+    setLastAudio(input.type === 'audio' ? { base64: input.base64, mimeType: input.mimeType } : null);
+
     try {
       const res = await getAiClient().evaluateReview({ phrase: currentPhrase, input });
       setEvalResult(res);
@@ -41,10 +51,18 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
     }
   };
 
+  const handleRetryCurrent = () => {
+    player.stop();
+    setEvalResult(null);
+    setLastAudio(null);
+    setError(null);
+  };
+
   const handleNextAfterResult = (passed: boolean) => {
     player.stop();
     setResults((prev) => [...prev, { phrase: currentPhrase, passed }]);
     setEvalResult(null);
+    setLastAudio(null);
     setRevealed(false);
     setError(null);
     setCurrentIndex((i) => i + 1);
@@ -150,6 +168,10 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
   }
 
   const progressPct = ((currentIndex + 1) / queue.length) * 100;
+  const wordTokens =
+    evalResult && !evalResult.pronunciationFeedback
+      ? compareSpokenWords(currentPhrase.english, evalResult.userTranscript)
+      : [];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -209,19 +231,23 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                 <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coach-ink)' }}>
                   お手本表現
                 </span>
-                <button
-                  type="button"
-                  className="msg-audio-btn"
-                  onClick={() => {
-                    player.unlock?.();
-                    void player.speakText(currentPhrase.english, 'en-US', {
-                      rate: settings.speechRate,
-                    });
-                  }}
-                >
-                  <VolumeIcon size={13} />
-                  再生
-                </button>
+                <div style={{ display: 'flex', gap: 5 }}>
+                  <button
+                    type="button"
+                    className="msg-audio-btn"
+                    onClick={() => speak(currentPhrase.english, settings.speechRate)}
+                  >
+                    <VolumeIcon size={13} />
+                    再生
+                  </button>
+                  <button
+                    type="button"
+                    className="msg-audio-btn"
+                    onClick={() => speak(currentPhrase.english, 0.75)}
+                  >
+                    0.75x
+                  </button>
+                </div>
               </div>
               <p className="review-answer-box__en">{currentPhrase.english}</p>
               {currentPhrase.simpleAlternative && (
@@ -236,24 +262,86 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
           )}
 
           {evalResult && (
-            <div
-              className={`alert-box ${evalResult.passed ? 'alert-box--ok' : 'alert-box--err'}`}
-              role="status"
-            >
-              <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
-                {evalResult.passed && <CheckIcon size={15} />}
-                {evalResult.passed ? 'クリア！よく言えました' : 'もう少し！'}
+            <div className="stack-sm">
+              <div className="transcript-box">
+                <div className="transcript-box__header">
+                  <span>{lastAudio ? '認識された音声' : '入力した回答'}</span>
+                  {lastAudio && (
+                    <button
+                      type="button"
+                      className="msg-audio-btn"
+                      onClick={() => {
+                        player.unlock?.();
+                        void player.play(lastAudio);
+                      }}
+                    >
+                      <VolumeIcon size={12} />
+                      自分の声を聞く
+                    </button>
+                  )}
+                </div>
+                <p className="transcript-box__text">
+                  {evalResult.userTranscript || '（うまく聞き取れませんでした）'}
+                </p>
               </div>
-              <p style={{ marginTop: 3 }}>{evalResult.feedbackJa}</p>
-              <button
-                id="review-next-after-eval"
-                type="button"
-                className={evalResult.passed ? 'btn-sage' : 'btn-primary'}
-                style={{ width: '100%', marginTop: 10 }}
-                onClick={() => handleNextAfterResult(evalResult.passed)}
+
+              {evalResult.pronunciationFeedback ? (
+                <PronunciationCard
+                  feedback={evalResult.pronunciationFeedback}
+                  targetEnglish={currentPhrase.english}
+                  spokenTranscript={evalResult.userTranscript}
+                  onSpeakWord={(word) => speak(word, 0.75)}
+                />
+              ) : (
+                wordTokens.length > 0 && (
+                  <div className="pronunciation-card">
+                    <p className="pronunciation-sublabel">お手本との単語一致（タップで発音確認）</p>
+                    <div className="word-chips" role="list">
+                      {wordTokens.map((token, idx) => (
+                        <button
+                          key={`${token.targetWord}-${idx}`}
+                          type="button"
+                          role="listitem"
+                          className={`word-chip word-chip--${token.status}`}
+                          onClick={() => speak(token.normalized || token.targetWord, 0.75)}
+                        >
+                          {token.targetWord}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+              )}
+
+              <div
+                className={`alert-box ${evalResult.passed ? 'alert-box--ok' : 'alert-box--err'}`}
+                role="status"
               >
-                {currentIndex === queue.length - 1 ? '結果を見る' : '次の問題へ'}
-              </button>
+                <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  {evalResult.passed && <CheckIcon size={15} />}
+                  {evalResult.passed ? 'クリア！よく言えました' : 'もう少し！'}
+                </div>
+                <p style={{ marginTop: 3 }}>{evalResult.feedbackJa}</p>
+              </div>
+
+              <div className="review-btn-pair">
+                <button
+                  id="review-retry-pronunciation"
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleRetryCurrent}
+                >
+                  もう一度発音し直す
+                </button>
+                <button
+                  id="review-next-after-eval"
+                  type="button"
+                  className={evalResult.passed ? 'btn-sage' : 'btn-primary'}
+                  onClick={() => handleNextAfterResult(evalResult.passed)}
+                >
+                  {currentIndex === queue.length - 1 ? '結果を見る' : '次の問題へ'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -267,10 +355,7 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
               style={{ width: '100%' }}
               onClick={() => {
                 setRevealed(true);
-                player.unlock?.();
-                void player.speakText(currentPhrase.english, 'en-US', {
-                  rate: settings.speechRate,
-                });
+                speak(currentPhrase.english, settings.speechRate);
               }}
             >
               答えを見て音読する

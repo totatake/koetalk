@@ -1,7 +1,10 @@
 import { useState } from 'react';
-import type { Scenario } from '../../core/types';
+import type { PronunciationEvalResponse, Scenario } from '../../core/types';
+import type { RecordedAudio } from '../../ports/AudioRecorder';
 import { useApp } from '../context/appContextStore';
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, MicIcon, VolumeIcon } from '../components/Icons';
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, VolumeIcon } from '../components/Icons';
+import { PronunciationCard } from '../components/PronunciationCard';
+import { PushToTalkButton } from '../components/PushToTalkButton';
 
 type WarmupScreenProps = {
   scenario: Scenario;
@@ -10,10 +13,12 @@ type WarmupScreenProps = {
 };
 
 export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps) {
-  const { player, recorder, settings } = useApp();
+  const { player, recorder, settings, getAiClient } = useApp();
   const [index, setIndex] = useState(0);
   const [practicedIds, setPracticedIds] = useState<string[]>([]);
-  const [isRecording, setIsRecording] = useState(false);
+  const [evaluating, setEvaluating] = useState(false);
+  const [evalResult, setEvalResult] = useState<PronunciationEvalResponse | null>(null);
+  const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
 
   const phrases = scenario.warmupPhrases;
@@ -22,45 +27,49 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
   const hasPracticed = practicedIds.includes(current.id);
   const progressPct = ((index + 1) / phrases.length) * 100;
 
-  const speak = (rate: number) => {
+  const speak = (text: string, rate: number) => {
     player.unlock?.();
-    void player.speakText(current.english, 'en-US', { rate });
+    void player.speakText(text, 'en-US', { rate });
   };
 
-  const handleTogglePracticeMic = async () => {
+  const handleRecorded = async (audio: RecordedAudio) => {
     setRecError(null);
-    player.unlock?.();
-
-    if (isRecording) {
-      setIsRecording(false);
-      try {
-        await recorder.stop();
-        setPracticedIds((prev) => (prev.includes(current.id) ? prev : [...prev, current.id]));
-      } catch (err) {
-        setRecError(err instanceof Error ? err.message : 'もう少し長めに声に出してみましょう。');
-      }
-      return;
-    }
+    setEvaluating(true);
+    setLastAudio({ base64: audio.base64, mimeType: audio.mimeType });
+    setEvalResult(null);
 
     try {
-      await recorder.start();
-      setIsRecording(true);
+      const res = await getAiClient().evaluatePronunciation({
+        targetEnglish: current.english,
+        targetJapanese: current.japanese,
+        input: {
+          type: 'audio',
+          base64: audio.base64,
+          mimeType: audio.mimeType,
+          durationMs: audio.durationMs,
+        },
+      });
+      setEvalResult(res);
+      setPracticedIds((prev) => (prev.includes(current.id) ? prev : [...prev, current.id]));
     } catch (err) {
       setRecError(
         err instanceof Error
           ? err.message
-          : 'マイクが使えない場合はそのまま声に出して「次へ」を押せます。'
+          : '発音チェックに失敗しました。もう一度話すか「次へ」を押してください。'
       );
+    } finally {
+      setEvaluating(false);
     }
   };
 
   const handleNext = () => {
-    if (isRecording) {
+    if (recorder.isRecording()) {
       void recorder.cancel();
-      setIsRecording(false);
     }
     player.stop();
     setRecError(null);
+    setEvalResult(null);
+    setLastAudio(null);
 
     if (isLast) {
       onComplete();
@@ -99,6 +108,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
           className="btn-text"
           onClick={() => {
             player.stop();
+            void recorder.cancel();
             onComplete();
           }}
         >
@@ -124,7 +134,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
               type="button"
               className="btn-secondary"
               style={{ flex: 1 }}
-              onClick={() => speak(settings.speechRate)}
+              onClick={() => speak(current.english, settings.speechRate)}
             >
               <VolumeIcon size={17} />
               お手本を聞く
@@ -133,7 +143,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
               id="warmup-play-slow"
               type="button"
               className="btn-secondary"
-              onClick={() => speak(0.75)}
+              onClick={() => speak(current.english, 0.75)}
             >
               0.75x
             </button>
@@ -144,7 +154,49 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
             {current.tipJa}
           </div>
 
-          {hasPracticed && (
+          {evaluating && (
+            <div className="typing-indicator" role="status" style={{ alignSelf: 'center', marginTop: 4 }}>
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+              <span style={{ marginLeft: 4 }}>音声認識と発音をチェック中...</span>
+            </div>
+          )}
+
+          {evalResult && (
+            <div className="warmup-eval-stack">
+              <div className="transcript-box">
+                <div className="transcript-box__header">
+                  <span>認識された音声</span>
+                  {lastAudio && (
+                    <button
+                      type="button"
+                      className="msg-audio-btn"
+                      onClick={() => {
+                        player.unlock?.();
+                        void player.play(lastAudio);
+                      }}
+                    >
+                      <VolumeIcon size={12} />
+                      自分の声を聞く
+                    </button>
+                  )}
+                </div>
+                <p className="transcript-box__text">
+                  {evalResult.userTranscript || '（音声をうまく聞き取れませんでした）'}
+                </p>
+              </div>
+
+              <PronunciationCard
+                feedback={evalResult.pronunciationFeedback}
+                targetEnglish={current.english}
+                spokenTranscript={evalResult.userTranscript}
+                onSpeakWord={(word) => speak(word, 0.75)}
+              />
+            </div>
+          )}
+
+          {!evalResult && hasPracticed && (
             <div className="warmup-feedback">
               <CheckIcon size={15} />
               ナイス発音！声に出せました
@@ -157,20 +209,18 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
         </section>
 
         <div className="warmup-bottom">
-          <button
-            id="warmup-mic-btn"
-            type="button"
-            className={`ptt-button ${isRecording ? 'ptt-button--recording' : ''}`}
-            onClick={() => void handleTogglePracticeMic()}
-            aria-label={isRecording ? '録音を止める' : '声に出して練習する'}
-          >
-            <MicIcon size={25} />
-          </button>
-          <p className="ptt-caption">
-            {isRecording
-              ? '読み終わったらもう一度タップ'
-              : 'タップして声に出す練習（スキップして進んでもOK）'}
-          </p>
+          <PushToTalkButton
+            recorder={recorder}
+            inputMode={settings.pttInputMode}
+            disabled={evaluating}
+            allowTextInput={false}
+            onBeforeRecord={() => {
+              player.unlock?.();
+              player.stop();
+            }}
+            onRecorded={handleRecorded}
+            onError={(msg) => setRecError(msg)}
+          />
 
           <button
             id="warmup-next-btn"

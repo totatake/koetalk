@@ -1540,6 +1540,281 @@ p {
   border: 1px solid var(--danger-border);
 }
 
+/* Recognition Verification & Pronunciation Coaching */
+.user-msg-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 92%;
+  flex-wrap: wrap;
+}
+
+.user-msg-meta__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+}
+
+.user-msg-meta__play {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line-soft);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  transition: background 0.14s var(--ease-out);
+}
+
+.user-msg-meta__play:hover {
+  background: var(--bg-pressed);
+  color: var(--ink-primary);
+}
+
+.user-card-wrap {
+  width: 92%;
+}
+
+.warmup-eval-stack {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  margin-top: 4px;
+}
+
+.transcript-box {
+  width: 100%;
+  background: var(--bg-canvas);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.transcript-box__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-tertiary);
+  margin-bottom: 4px;
+}
+
+.transcript-box__text {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.pronunciation-card {
+  width: 100%;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  box-shadow: var(--shadow-xs);
+  text-align: left;
+}
+
+.pronunciation-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pronunciation-score-group {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.pronunciation-score {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--ink-primary);
+  color: var(--ink-inverse);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pronunciation-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pronunciation-badge--excellent {
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+  border: 1px solid var(--coach-border);
+}
+
+.pronunciation-badge--good {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border: 1px solid var(--warn-border);
+}
+
+.pronunciation-badge--needs-work {
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+  border: 1px solid var(--accent-coral-border);
+}
+
+.pronunciation-sublabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+  margin-bottom: 6px;
+}
+
+.word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.word-chip {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  transition: transform 0.12s var(--ease-out);
+}
+
+.word-chip:active {
+  transform: scale(0.95);
+}
+
+.word-chip--matched {
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+  border-color: var(--coach-border);
+}
+
+.word-chip--close {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-color: var(--warn-border);
+}
+
+.word-chip--missing {
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+  border-color: var(--accent-coral-border);
+}
+
+.word-legend {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 10.5px;
+  color: var(--ink-tertiary);
+}
+
+.word-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.word-legend__dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.word-legend__dot--matched {
+  background: var(--coach-ink);
+}
+
+.word-legend__dot--close {
+  background: var(--warn-ink);
+}
+
+.word-legend__dot--missing {
+  background: var(--accent-coral);
+}
+
+.pronunciation-card__summary {
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.pronunciation-issues {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pronunciation-issue {
+  background: var(--bg-canvas);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pronunciation-issue__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pronunciation-issue__word {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.pronunciation-issue__heard {
+  font-size: 11px;
+  color: var(--accent-coral);
+  font-weight: 600;
+}
+
+.pronunciation-issue__tip {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
 @keyframes fadeSlideUp {
   from {
     opacity: 0;

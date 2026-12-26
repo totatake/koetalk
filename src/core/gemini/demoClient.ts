@@ -1,10 +1,13 @@
 import type {
   GeminiTurnResponse,
+  PronunciationEvalResponse,
+  PronunciationFeedback,
   Scenario,
   SuggestedResponse,
 } from '../types';
 import type {
   AiConversationClient,
+  EvaluatePronunciationParams,
   EvaluateReviewParams,
   SendTurnParams,
 } from './client';
@@ -235,6 +238,46 @@ function computeTokenOverlap(a: string, b: string): number {
   return match / Math.min(tokensA.size, tokensB.size);
 }
 
+function buildDemoPronunciationFeedback(targetPhrase: string): PronunciationFeedback {
+  const lower = targetPhrase.toLowerCase();
+  const issues: PronunciationFeedback['issues'] = [];
+
+  if (lower.includes('latte') || lower.includes('light') || lower.includes('please')) {
+    const word = lower.includes('latte') ? 'latte' : lower.includes('light') ? 'light' : 'please';
+    issues.push({
+      word,
+      heardAs: 'L の舌の位置が少し後ろ寄り',
+      tipJa: '舌先を上の前歯の裏にしっかり当ててから弾くように出すと英語らしい L になります。',
+    });
+  }
+
+  if (lower.includes('that') || lower.includes('thank') || lower.includes('the ')) {
+    const word = lower.includes('thank') ? 'thank' : lower.includes('that') ? 'that' : 'the';
+    issues.push({
+      word,
+      heardAs: 'TH がサ行・ザ行寄り',
+      tipJa: '舌先を上下の前歯で軽く挟んで、息をそっと漏らしながら発音すると一気に通じやすくなります。',
+    });
+  }
+
+  if (issues.length === 0) {
+    const firstWord = targetPhrase.trim().split(/\s+/)[0]?.replace(/[^a-zA-Z']/g, '') || 'stress';
+    issues.push({
+      word: firstWord,
+      heardAs: 'デモ判定（APIキー設定で実音声解析）',
+      tipJa: '一番伝えたい語を少し長め・高めに言うと自然な英語のリズムになります。',
+    });
+  }
+
+  return {
+    score: 82,
+    clarityLabel: 'good',
+    summaryJa:
+      'デモモードの発音チェック見本です。設定画面でGemini APIキーを入れると、あなたの実際の音声から認識結果と発音のクセを解析します。',
+    issues: issues.slice(0, 2),
+  };
+}
+
 export class DemoConversationClient implements AiConversationClient {
   readonly kind = 'demo' as const;
 
@@ -269,6 +312,7 @@ export class DemoConversationClient implements AiConversationClient {
           repeatPrompt: 'どちらか好きな方を声に出して（または入力して）リピートすると会話に戻ります！',
         },
         grammarFeedback: null,
+        pronunciationFeedback: null,
         extractedPhrase: {
           english: tpl.natural,
           japanese: tpl.japanese,
@@ -308,6 +352,8 @@ export class DemoConversationClient implements AiConversationClient {
                 : 'しっかり意図が伝わる英語です！この調子でもう1ターン続けてみましょう。',
             isGreat: true,
           },
+      pronunciationFeedback:
+        params.input.type === 'audio' ? buildDemoPronunciationFeedback(userText) : null,
       extractedPhrase: null,
       coachRepeatPassed: completingCoach,
     };
@@ -320,6 +366,7 @@ export class DemoConversationClient implements AiConversationClient {
         userTranscript: params.phrase.english,
         feedbackJa: 'デモモードで確認しました！APIキーを設定すると実際の音声発話から自動判定します。',
         naturalExample: params.phrase.english,
+        pronunciationFeedback: buildDemoPronunciationFeedback(params.phrase.english),
       };
     }
 
@@ -337,6 +384,21 @@ export class DemoConversationClient implements AiConversationClient {
         ? 'バッチリ言えています！リズムよく口から出ていますね。'
         : `あと少し！「${params.phrase.english}」を声に出して思い出してみましょう。`,
       naturalExample: params.phrase.english,
+      pronunciationFeedback: null,
+    };
+  }
+
+  async evaluatePronunciation(
+    params: EvaluatePronunciationParams
+  ): Promise<PronunciationEvalResponse> {
+    const transcript =
+      params.input.type === 'text' && params.input.text.trim()
+        ? params.input.text.trim()
+        : params.targetEnglish;
+
+    return {
+      userTranscript: transcript,
+      pronunciationFeedback: buildDemoPronunciationFeedback(params.targetEnglish),
     };
   }
 }

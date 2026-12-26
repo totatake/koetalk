@@ -105,10 +105,22 @@ export function HistoryScreen() {
                                 : 'var(--bg-canvas)',
                         }}
                       >
-                        <strong style={{ fontSize: 11, color: 'var(--ink-tertiary)' }}>
-                          {msg.sender === 'user' ? 'あなた' : msg.sender === 'coach' ? 'コーチ' : 'AI'}
-                        </strong>
+                        <div className="row-between">
+                          <strong style={{ fontSize: 11, color: 'var(--ink-tertiary)' }}>
+                            {msg.sender === 'user' ? 'あなた' : msg.sender === 'coach' ? 'コーチ' : 'AI'}
+                          </strong>
+                          {msg.pronunciationFeedback && (
+                            <span className="pronunciation-score" style={{ fontSize: 10.5, padding: '2px 7px' }}>
+                              発音 {msg.pronunciationFeedback.score}点
+                            </span>
+                          )}
+                        </div>
                         <p style={{ marginTop: 2 }}>{msg.text}</p>
+                        {msg.pronunciationFeedback?.summaryJa && (
+                          <p style={{ fontSize: 11.5, color: 'var(--coach-ink)', marginTop: 3 }}>
+                            {msg.pronunciationFeedback.summaryJa}
+                          </p>
+                        )}
                         {msg.japaneseTranslation && msg.sender === 'ai' && (
                           <p style={{ fontSize: 11.5, color: 'var(--ink-secondary)', marginTop: 2 }}>
                             {msg.japaneseTranslation}

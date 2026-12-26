@@ -2,12 +2,23 @@ import type {
   ConversationMode,
   GeminiTurnResponse,
   PhraseItem,
+  PronunciationEvalResponse,
+  PronunciationFeedback,
+  PronunciationIssue,
   ReviewEvalResponse,
   Scenario,
   TurnInput,
 } from '../types';
-import { buildReviewSystemInstruction, buildRoleplaySystemInstruction } from './prompts';
-import { GEMINI_TURN_RESPONSE_SCHEMA, REVIEW_EVAL_RESPONSE_SCHEMA } from './schema';
+import {
+  buildPronunciationSystemInstruction,
+  buildReviewSystemInstruction,
+  buildRoleplaySystemInstruction,
+} from './prompts';
+import {
+  GEMINI_TURN_RESPONSE_SCHEMA,
+  PRONUNCIATION_EVAL_RESPONSE_SCHEMA,
+  REVIEW_EVAL_RESPONSE_SCHEMA,
+} from './schema';
 
 export const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com';
 
@@ -29,10 +40,17 @@ export type EvaluateReviewParams = {
   input: TurnInput;
 };
 
+export type EvaluatePronunciationParams = {
+  targetEnglish: string;
+  targetJapanese: string;
+  input: TurnInput;
+};
+
 export interface AiConversationClient {
   readonly kind: 'gemini' | 'demo';
   sendTurn(params: SendTurnParams): Promise<GeminiTurnResponse>;
   evaluateReview(params: EvaluateReviewParams): Promise<ReviewEvalResponse>;
+  evaluatePronunciation(params: EvaluatePronunciationParams): Promise<PronunciationEvalResponse>;
 }
 
 const SUPPORTED_AUDIO_MIMES = new Set([
@@ -62,6 +80,52 @@ export function sanitizeApiKey(raw: string): string {
 }
 
 const PRINTABLE_ASCII_KEY_REGEX = /^[\x21-\x7E]+$/;
+
+function normalizePronunciationFeedback(raw: unknown): PronunciationFeedback | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const rawScore = typeof obj.score === 'number' && Number.isFinite(obj.score) ? obj.score : null;
+  if (rawScore === null) return null;
+
+  const score = Math.min(100, Math.max(0, Math.round(rawScore)));
+  const clarityLabel: PronunciationFeedback['clarityLabel'] =
+    obj.clarityLabel === 'excellent' ||
+    obj.clarityLabel === 'good' ||
+    obj.clarityLabel === 'needs_work'
+      ? obj.clarityLabel
+      : score >= 85
+        ? 'excellent'
+        : score >= 65
+          ? 'good'
+          : 'needs_work';
+
+  const summaryJa =
+    typeof obj.summaryJa === 'string' && obj.summaryJa.trim()
+      ? obj.summaryJa.trim()
+      : score >= 85
+        ? 'とてもクリアで聞き取りやすい発音です！'
+        : score >= 65
+          ? 'しっかり意味が伝わる発音です。ポイントを意識するとさらに自然になります。'
+          : 'お手本をゆっくり聞きながら、意識する音を1つずつ試してみましょう。';
+
+  const rawIssues = Array.isArray(obj.issues) ? obj.issues : [];
+  const issues: PronunciationIssue[] = rawIssues
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+    .map((item) => ({
+      word: typeof item.word === 'string' ? item.word.trim() : '',
+      heardAs: typeof item.heardAs === 'string' ? item.heardAs.trim() : '',
+      tipJa: typeof item.tipJa === 'string' ? item.tipJa.trim() : '',
+    }))
+    .filter((item) => item.word.length > 0 && item.tipJa.length > 0)
+    .slice(0, 3);
+
+  return {
+    score,
+    clarityLabel,
+    summaryJa,
+    issues,
+  };
+}
 
 export class GeminiApiError extends Error {
   readonly status?: number;
@@ -137,7 +201,7 @@ export class GeminiClient implements AiConversationClient {
       })),
       {
         role: 'user',
-        parts: this.buildInputParts(params.input),
+        parts: this.buildInputParts(params.input, false),
       },
     ];
 
@@ -147,7 +211,7 @@ export class GeminiClient implements AiConversationClient {
       GEMINI_TURN_RESPONSE_SCHEMA
     );
 
-    return this.normalizeTurnResponse(parsed, params.scenario);
+    return this.normalizeTurnResponse(parsed, params.scenario, params.input.type);
   }
 
   async evaluateReview(params: EvaluateReviewParams): Promise<ReviewEvalResponse> {
@@ -155,7 +219,7 @@ export class GeminiClient implements AiConversationClient {
     const contents = [
       {
         role: 'user',
-        parts: this.buildInputParts(params.input),
+        parts: this.buildInputParts(params.input, false),
       },
     ];
 
@@ -178,10 +242,50 @@ export class GeminiClient implements AiConversationClient {
         typeof parsed.naturalExample === 'string' && parsed.naturalExample.trim()
           ? parsed.naturalExample
           : params.phrase.english,
+      pronunciationFeedback:
+        params.input.type === 'audio'
+          ? normalizePronunciationFeedback(parsed.pronunciationFeedback)
+          : null,
     };
   }
 
-  private buildInputParts(input: TurnInput): Array<Record<string, unknown>> {
+  async evaluatePronunciation(
+    params: EvaluatePronunciationParams
+  ): Promise<PronunciationEvalResponse> {
+    const systemText = buildPronunciationSystemInstruction(
+      params.targetEnglish,
+      params.targetJapanese
+    );
+    const contents = [
+      {
+        role: 'user',
+        parts: this.buildInputParts(params.input, true),
+      },
+    ];
+
+    const parsed = await this.requestStructured<Partial<PronunciationEvalResponse>>(
+      systemText,
+      contents,
+      PRONUNCIATION_EVAL_RESPONSE_SCHEMA
+    );
+
+    const normalized = normalizePronunciationFeedback(parsed.pronunciationFeedback) ?? {
+      score: 75,
+      clarityLabel: 'good' as const,
+      summaryJa: 'しっかり声に出せました！お手本と聞き比べてリズムを真似してみましょう。',
+      issues: [],
+    };
+
+    return {
+      userTranscript: typeof parsed.userTranscript === 'string' ? parsed.userTranscript : '',
+      pronunciationFeedback: normalized,
+    };
+  }
+
+  private buildInputParts(
+    input: TurnInput,
+    isPronunciationDrill: boolean
+  ): Array<Record<string, unknown>> {
     if (input.type === 'audio') {
       return [
         {
@@ -191,12 +295,20 @@ export class GeminiClient implements AiConversationClient {
           },
         },
         {
-          text: 'Respond to this voice message following the system instructions.',
+          text: 'Evaluate both spoken content and English pronunciation directly from this audio following the system instructions.',
         },
       ];
     }
 
-    return [{ text: input.text }];
+    if (isPronunciationDrill) {
+      return [{ text: input.text }];
+    }
+
+    return [
+      {
+        text: `${input.text}\n[Input modality: typed text — set pronunciationFeedback to null.]`,
+      },
+    ];
   }
 
   private async requestStructured<T>(
@@ -222,7 +334,7 @@ export class GeminiClient implements AiConversationClient {
       generationConfig: {
         responseMimeType: 'application/json',
         responseSchema,
-        maxOutputTokens: 2048,
+        maxOutputTokens: 3072,
       },
     });
 
@@ -335,7 +447,8 @@ export class GeminiClient implements AiConversationClient {
 
   private normalizeTurnResponse(
     raw: Partial<GeminiTurnResponse>,
-    scenario: Scenario
+    scenario: Scenario,
+    inputType: TurnInput['type']
   ): GeminiTurnResponse {
     const mode = raw.mode === 'coach' ? 'coach' : 'roleplay';
     const detectedLanguage =
@@ -363,6 +476,10 @@ export class GeminiClient implements AiConversationClient {
       suggestedResponses: suggestions.length > 0 ? suggestions : scenario.initialHints.slice(0, 3),
       coachAdvice: raw.coachAdvice ?? null,
       grammarFeedback: raw.grammarFeedback ?? null,
+      pronunciationFeedback:
+        inputType === 'audio' && mode === 'roleplay'
+          ? normalizePronunciationFeedback(raw.pronunciationFeedback)
+          : null,
       extractedPhrase: raw.extractedPhrase ?? null,
       coachRepeatPassed: Boolean(raw.coachRepeatPassed),
     };

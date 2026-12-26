@@ -18,6 +18,7 @@ describe('GeminiClient & DemoConversationClient', () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
       json: async () => ({
         candidates: [
           {
@@ -39,6 +40,7 @@ describe('GeminiClient & DemoConversationClient', () => {
                       repeatPrompt: 'リピートしてみよう',
                     },
                     grammarFeedback: null,
+                    pronunciationFeedback: null,
                     extractedPhrase: {
                       english: 'Could I switch to oat milk?',
                       japanese: 'オーツミルクに変更できますか？',
@@ -77,6 +79,7 @@ describe('GeminiClient & DemoConversationClient', () => {
     const body = JSON.parse(init.body);
     expect(body.generationConfig.responseMimeType).toBe('application/json');
     expect(body.generationConfig.responseSchema).toBeDefined();
+    expect(body.generationConfig.maxOutputTokens).toBe(3072);
     expect(body.generationConfig.temperature).toBeUndefined();
     expect(body.system_instruction.parts[0].text).not.toContain('GEMINI_TURN_RESPONSE_SCHEMA');
     expect(body.system_instruction.parts[0].text).not.toContain('"responseSchema"');
@@ -87,9 +90,68 @@ describe('GeminiClient & DemoConversationClient', () => {
 
     expect(res.mode).toBe('coach');
     expect(res.coachAdvice?.naturalOption.english).toBe('Could I switch to oat milk?');
+    expect(res.pronunciationFeedback).toBeNull();
   });
 
-  it('switches DemoConversationClient to coach mode on Japanese and resumes roleplay on English repeat', async () => {
+  it('evaluates pronunciation via dedicated endpoint and clamps score', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    userTranscript: 'Can I get a tall iced ratte please',
+                    pronunciationFeedback: {
+                      score: 112,
+                      clarityLabel: 'good',
+                      summaryJa: 'リズムはとても良いです！',
+                      issues: [
+                        {
+                          word: 'latte',
+                          heardAs: 'ratte',
+                          tipJa: '舌先を上の前歯の裏に当てて L を発音しましょう。',
+                        },
+                      ],
+                    },
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    const client = new GeminiClient({
+      apiKey: 'AIzaTestKey123',
+      model: 'gemini-3.5-flash-lite',
+      fetchImpl: mockFetch,
+    });
+
+    const res = await client.evaluatePronunciation({
+      targetEnglish: 'Can I get a tall iced latte, please?',
+      targetJapanese: 'トールのアイスラテをひとつください。',
+      input: { type: 'audio', base64: 'CCCC', mimeType: 'audio/mp4', durationMs: 1800 },
+    });
+
+    expect(res.userTranscript).toBe('Can I get a tall iced ratte please');
+    expect(res.pronunciationFeedback.score).toBe(100);
+    expect(res.pronunciationFeedback.issues).toHaveLength(1);
+    expect(res.pronunciationFeedback.issues[0].word).toBe('latte');
+
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.generationConfig.responseSchema.required).toEqual([
+      'userTranscript',
+      'pronunciationFeedback',
+    ]);
+  });
+
+  it('switches DemoConversationClient to coach mode, evaluates audio pronunciation, and resumes roleplay', async () => {
     const demo = new DemoConversationClient();
 
     const coachTurn = await demo.sendTurn({
@@ -103,6 +165,7 @@ describe('GeminiClient & DemoConversationClient', () => {
     expect(coachTurn.detectedLanguage).toBe('ja');
     expect(coachTurn.coachAdvice?.simpleOption.english).toBeTruthy();
     expect(coachTurn.extractedPhrase?.english).toBeTruthy();
+    expect(coachTurn.pronunciationFeedback).toBeNull();
 
     const resumeTurn = await demo.sendTurn({
       scenario: cafe,
@@ -119,6 +182,15 @@ describe('GeminiClient & DemoConversationClient', () => {
     expect(resumeTurn.mode).toBe('roleplay');
     expect(resumeTurn.coachRepeatPassed).toBe(true);
     expect(resumeTurn.grammarFeedback?.isGreat).toBe(true);
+    expect(resumeTurn.pronunciationFeedback).toBeNull();
+
+    const audioPron = await demo.evaluatePronunciation({
+      targetEnglish: 'Can I get a tall iced latte, please?',
+      targetJapanese: 'トールのアイスラテをひとつください。',
+      input: { type: 'audio', base64: 'AAAA', mimeType: 'audio/webm', durationMs: 1200 },
+    });
+    expect(audioPron.pronunciationFeedback.score).toBeGreaterThan(0);
+    expect(audioPron.pronunciationFeedback.issues.length).toBeGreaterThan(0);
   });
 
   it('falls back from missing proxy route (HTML 404 or network error) to direct Gemini URL', async () => {
@@ -137,6 +209,7 @@ describe('GeminiClient & DemoConversationClient', () => {
                     userTranscript: 'hello',
                     feedbackJa: 'OK!',
                     naturalExample: 'Hello!',
+                    pronunciationFeedback: null,
                   }),
                 },
               ],
@@ -185,6 +258,7 @@ describe('GeminiClient & DemoConversationClient', () => {
     });
 
     expect(res1.passed).toBe(true);
+    expect(res1.pronunciationFeedback).toBeNull();
     expect(mockFetchHtml404).toHaveBeenCalledTimes(2);
     expect(mockFetchHtml404.mock.calls[0][0]).toContain('/api/gemini/v1beta/');
     expect(mockFetchHtml404.mock.calls[1][0]).toContain(

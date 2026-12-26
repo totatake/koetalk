@@ -88,19 +88,31 @@ export function setConversationError(
   };
 }
 
+export type ApplyTurnOptions = {
+  savedPhraseId?: string;
+  inputKind?: 'audio' | 'text';
+  recordedAudio?: { base64: string; mimeType: string };
+  now?: number;
+};
+
 export function applyTurnResponse(
   state: ConversationState,
   response: GeminiTurnResponse,
-  savedPhraseId?: string,
-  now = Date.now()
+  options: ApplyTurnOptions = {}
 ): ConversationState {
+  const { savedPhraseId, inputKind, recordedAudio, now = Date.now() } = options;
+
   const userMessage: ChatMessage = {
     id: makeMessageId('user', now),
     sender: 'user',
     text: response.userTranscript.trim() || '（音声入力）',
     timestamp: now,
     mode: state.phase === 'coach' ? 'coach' : 'roleplay',
+    inputKind,
+    detectedLanguage: response.detectedLanguage,
     grammarFeedback: response.grammarFeedback ?? undefined,
+    pronunciationFeedback: response.pronunciationFeedback ?? undefined,
+    recordedAudio,
   };
 
   const enteringCoach = response.mode === 'coach';
@@ -154,6 +166,14 @@ export function toSessionRecord(
   state: ConversationState,
   endedAt = Date.now()
 ): SessionRecord {
+  // Strip raw audio blobs before persisting to IndexedDB / backups to keep local storage light.
+  const persistedMessages: ChatMessage[] = state.messages.map((msg) => {
+    if (!msg.recordedAudio) return msg;
+    const { recordedAudio: _omitAudio, ...rest } = msg;
+    void _omitAudio;
+    return rest;
+  });
+
   return {
     id: `session-${state.startedAt}-${Math.random().toString(36).slice(2, 7)}`,
     scenarioId: state.scenario.id,
@@ -162,7 +182,7 @@ export function toSessionRecord(
     level: state.scenario.level,
     startedAt: state.startedAt,
     endedAt,
-    messages: state.messages,
+    messages: persistedMessages,
     userTurnCount: state.userTurnCount,
     coachHelpCount: state.coachHelpCount,
     savedPhraseCount: state.savedPhraseIds.length,

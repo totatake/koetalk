@@ -22,7 +22,7 @@ describe('Conversation state machine', () => {
     expect(state.coachHelpCount).toBe(0);
   });
 
-  it('stays in roleplay mode and records grammar feedback for English input', () => {
+  it('stays in roleplay mode and attaches recognition, pronunciation, and in-memory audio', () => {
     const initial = createInitialConversationState(cafeScenario, 1000);
     const response: GeminiTurnResponse = {
       mode: 'roleplay',
@@ -39,17 +39,36 @@ describe('Conversation state machine', () => {
         explanationJa: 'pleaseを添えるとより丁寧です。',
         isGreat: true,
       },
+      pronunciationFeedback: {
+        score: 88,
+        clarityLabel: 'excellent',
+        summaryJa: 'とても聞き取りやすいです！',
+        issues: [],
+      },
       extractedPhrase: null,
       coachRepeatPassed: false,
     };
 
-    const next = applyTurnResponse(initial, response, undefined, 2000);
+    const next = applyTurnResponse(initial, response, {
+      inputKind: 'audio',
+      recordedAudio: { base64: 'AAAA', mimeType: 'audio/webm' },
+      now: 2000,
+    });
     expect(next.phase).toBe('roleplay');
     expect(next.userTurnCount).toBe(1);
     expect(next.coachHelpCount).toBe(0);
     expect(next.messages).toHaveLength(3);
+    expect(next.messages[1].inputKind).toBe('audio');
+    expect(next.messages[1].detectedLanguage).toBe('en');
     expect(next.messages[1].grammarFeedback?.isGreat).toBe(true);
+    expect(next.messages[1].pronunciationFeedback?.score).toBe(88);
+    expect(next.messages[1].recordedAudio?.base64).toBe('AAAA');
     expect(next.activeCoachAdvice).toBeNull();
+
+    // Verify raw audio blob is stripped when persisting session records.
+    const persisted = toSessionRecord(next, 5000);
+    expect(persisted.messages[1].recordedAudio).toBeUndefined();
+    expect(persisted.messages[1].pronunciationFeedback?.score).toBe(88);
   });
 
   it('transitions to coach mode on Japanese help and returns to roleplay after repeat', () => {
@@ -68,6 +87,7 @@ describe('Conversation state machine', () => {
         repeatPrompt: 'リピートしてみましょう。',
       },
       grammarFeedback: null,
+      pronunciationFeedback: null,
       extractedPhrase: {
         english: 'Could I switch to oat milk?',
         japanese: 'オーツミルクに変更できますか？',
@@ -77,7 +97,11 @@ describe('Conversation state machine', () => {
       coachRepeatPassed: false,
     };
 
-    const coachState = applyTurnResponse(initial, coachResponse, 'phrase-1', 2000);
+    const coachState = applyTurnResponse(initial, coachResponse, {
+      savedPhraseId: 'phrase-1',
+      inputKind: 'text',
+      now: 2000,
+    });
     expect(coachState.phase).toBe('coach');
     expect(coachState.coachHelpCount).toBe(1);
     expect(coachState.savedPhraseIds).toEqual(['phrase-1']);
@@ -100,11 +124,15 @@ describe('Conversation state machine', () => {
         explanationJa: 'ばっちり言えました！',
         isGreat: true,
       },
+      pronunciationFeedback: null,
       extractedPhrase: null,
       coachRepeatPassed: true,
     };
 
-    const resumed = applyTurnResponse(coachState, repeatResponse, undefined, 3000);
+    const resumed = applyTurnResponse(coachState, repeatResponse, {
+      inputKind: 'text',
+      now: 3000,
+    });
     expect(resumed.phase).toBe('roleplay');
     expect(resumed.activeCoachAdvice).toBeNull();
     expect(resumed.userTurnCount).toBe(2);

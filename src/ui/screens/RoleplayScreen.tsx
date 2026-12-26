@@ -142,7 +142,12 @@ export function RoleplayScreen({
           );
         }
 
-        const nextState = applyTurnResponse(stateRef.current, response, savedPhraseId);
+        const nextState = applyTurnResponse(stateRef.current, response, {
+          savedPhraseId,
+          inputKind: input.type,
+          recordedAudio:
+            input.type === 'audio' ? { base64: input.base64, mimeType: input.mimeType } : undefined,
+        });
         stateRef.current = nextState;
         setState(nextState);
 
@@ -305,6 +310,10 @@ export function RoleplayScreen({
             speechRate={settings.speechRate}
             savedPhraseIds={state.savedPhraseIds}
             onSpeak={handleSpeak}
+            onPlayRecording={(audio) => {
+              player.unlock?.();
+              void player.play(audio);
+            }}
             onSaveFeedbackPhrase={(fb) => void handleSaveFeedbackPhrase(fb)}
           />
         ))}
