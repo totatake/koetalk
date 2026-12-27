@@ -1,5 +1,10 @@
 import { useState } from 'react';
+import { calculateRetrievability } from '../../core/phrasebook/fsrs';
 import { countDuePhrases } from '../../core/phrasebook/phrasebook';
+import {
+  buildDailyReviewIcs,
+  buildGoogleCalendarUrl,
+} from '../../core/reminder/calendarReminder';
 import {
   CATEGORY_LABELS,
   LEVEL_LABELS,
@@ -37,11 +42,21 @@ export function HomeScreen({
   onStartReview,
   onOpenSettings,
 }: HomeScreenProps) {
-  const { phrases, isLiveMode, seedSamplePhrases, player } = useApp();
+  const { phrases, settings, isLiveMode, seedSamplePhrases, updateSettings, player } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<ScenarioCategory | 'all'>('daily');
   const [selectedLevel, setSelectedLevel] = useState<DifficultyLevel | 'all'>('all');
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const [now] = useState(() => Date.now());
 
-  const dueCount = countDuePhrases(phrases);
+  const dueCount = countDuePhrases(phrases, now);
+  const avgRetentionPct =
+    phrases.length > 0
+      ? Math.round(
+          (phrases.reduce((acc, p) => acc + calculateRetrievability(p, now), 0) / phrases.length) *
+            100
+        )
+      : 0;
+
   const filteredScenarios = SCENARIOS.filter((s) => {
     const matchCategory = selectedCategory === 'all' || s.category === selectedCategory;
     const matchLevel = selectedLevel === 'all' || s.level === selectedLevel;
@@ -61,6 +76,27 @@ export function HomeScreen({
     await seedSamplePhrases();
     onStartReview();
   };
+
+  const handleDownloadIcs = () => {
+    const ics = buildDailyReviewIcs({
+      timeHHMM: settings.reminderTime,
+      appUrl: window.location.origin + window.location.pathname,
+    });
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'koetalk-daily-review.ics';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const googleCalendarUrl = buildGoogleCalendarUrl({
+    timeHHMM: settings.reminderTime,
+    appUrl: typeof window !== 'undefined' ? window.location.origin + window.location.pathname : undefined,
+  });
 
   return (
     <main className="screen-scroll screen-scroll--with-nav">
@@ -96,13 +132,15 @@ export function HomeScreen({
         <section className="review-hero" aria-label="3分復習">
           <div className="review-hero__top">
             <div>
-              <p className="review-hero__eyebrow">STEP 3 · 3分復習</p>
+              <p className="review-hero__eyebrow">
+                STEP 3 · FSRS 3分復習 · 平均保持率 {avgRetentionPct}%
+              </p>
               <h2 className="review-hero__title">
-                {dueCount > 0 ? '詰まった表現を瞬発リトライ' : 'フレーズのおさらいテスト'}
+                {dueCount > 0 ? '忘れそうな表現を瞬発リトライ' : 'フレーズのおさらいテスト'}
               </h2>
               <p className="review-hero__desc">
                 {dueCount > 0
-                  ? `保存した表現から${Math.min(3, dueCount)}問だけ声に出して言い直そう。`
+                  ? `記憶保持率が下がった表現から${Math.min(3, dueCount)}問を優先出題します。`
                   : '今日の復習は完了済み！好きなときに3問リトライできます。'}
               </p>
             </div>
@@ -123,14 +161,64 @@ export function HomeScreen({
             <SparklesIcon size={17} />
             3分復習をはじめる
           </button>
+
+          <button
+            id="home-reminder-toggle-btn"
+            type="button"
+            className="reminder-toggle-btn"
+            aria-expanded={reminderOpen}
+            onClick={() => setReminderOpen((open) => !open)}
+          >
+            <ClockIcon size={13} />
+            毎日リマインド（カレンダー登録） {reminderOpen ? '▲' : '▼'}
+          </button>
+
+          {reminderOpen && (
+            <div className="reminder-drawer">
+              <div className="row-between" style={{ gap: 8 }}>
+                <label htmlFor="home-reminder-time" className="field-label" style={{ margin: 0 }}>
+                  復習時刻
+                </label>
+                <input
+                  id="home-reminder-time"
+                  type="time"
+                  className="field-input"
+                  style={{ width: 'auto', minHeight: 34, padding: '4px 10px' }}
+                  value={settings.reminderTime}
+                  onChange={(e) => void updateSettings({ reminderTime: e.target.value })}
+                />
+              </div>
+              <div className="review-btn-pair">
+                <a
+                  id="home-gcal-link"
+                  href={googleCalendarUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-secondary"
+                  style={{ textDecoration: 'none', textAlign: 'center', fontSize: 12.5, padding: '8px 10px' }}
+                >
+                  Googleカレンダー登録
+                </a>
+                <button
+                  id="home-download-ics-btn"
+                  type="button"
+                  className="btn-secondary"
+                  style={{ fontSize: 12.5, padding: '8px 10px' }}
+                  onClick={handleDownloadIcs}
+                >
+                  .ics を保存
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       ) : (
         <section className="review-hero review-hero--sage" aria-label="3分復習の体験">
           <div>
-            <p className="review-hero__eyebrow">STEP 3 · 詰まった表現だけ復習</p>
+            <p className="review-hero__eyebrow">STEP 3 · FSRS 科学的復習</p>
             <h2 className="review-hero__title">日本語ヘルプは自動でフレーズ帳へ</h2>
             <p className="review-hero__desc">
-              会話中に詰まった表現が自動でたまり、次回は3問だけの復習からスタートできます。
+              会話中に詰まった表現が自動でたまり、忘却曲線から最適なタイミングで3問復習できます。
             </p>
           </div>
           <button

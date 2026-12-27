@@ -46,7 +46,7 @@ export function BottomNav({ activeTab, dueCount, onSelect }: BottomNavProps) {
         aria-current={activeTab === 'history' ? 'page' : undefined}
       >
         <ClockIcon size={20} />
-        <span>履歴</span>
+        <span>記録</span>
       </button>
 
       <button

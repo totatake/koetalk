@@ -1,7 +1,12 @@
 import { useState } from 'react';
+import {
+  calculateRetrievability,
+  previewFsrsIntervals,
+  suggestRatingFromReviewEval,
+} from '../../core/phrasebook/fsrs';
 import { selectQuickReviewQueue } from '../../core/phrasebook/phrasebook';
 import { compareSpokenWords } from '../../core/pronunciation/wordMatch';
-import type { PhraseItem, ReviewEvalResponse, TurnInput } from '../../core/types';
+import type { PhraseItem, ReviewEvalResponse, ReviewRating, TurnInput } from '../../core/types';
 import { useApp } from '../context/appContextStore';
 import { CheckIcon, ChevronLeftIcon, SparklesIcon, VolumeIcon } from '../components/Icons';
 import { PronunciationCard } from '../components/PronunciationCard';
@@ -12,18 +17,29 @@ type ReviewScreenProps = {
   onStartScenario: () => void;
 };
 
-export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
-  const { phrases, player, recorder, settings, getAiClient, recordPhraseReview, updateSettings } = useApp();
+const RATING_OPTIONS: Array<{ rating: ReviewRating; label: string; tone: string }> = [
+  { rating: 1, label: '忘れていた', tone: 'again' },
+  { rating: 2, label: '少し詰まった', tone: 'hard' },
+  { rating: 3, label: '言えた', tone: 'good' },
+  { rating: 4, label: '余裕！', tone: 'easy' },
+];
 
-  // Freeze queue when screen mounts so SRS updates don't reshuffle mid-session.
-  const [queue] = useState<PhraseItem[]>(() => selectQuickReviewQueue(phrases, Date.now(), 3));
+export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
+  const { phrases, player, recorder, settings, getAiClient, recordPhraseReview, updateSettings } =
+    useApp();
+
+  // Freeze timestamp & queue on mount so FSRS updates don't reshuffle mid-session.
+  const [mountNow] = useState(() => Date.now());
+  const [queue] = useState<PhraseItem[]>(() => selectQuickReviewQueue(phrases, mountNow, 3));
   const [currentIndex, setCurrentIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [evalResult, setEvalResult] = useState<ReviewEvalResponse | null>(null);
   const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<Array<{ phrase: PhraseItem; passed: boolean }>>([]);
+  const [results, setResults] = useState<
+    Array<{ phrase: PhraseItem; rating: ReviewRating; nextLabel: string }>
+  >([]);
 
   const isComplete = currentIndex >= queue.length;
   const currentPhrase = queue[currentIndex];
@@ -43,7 +59,6 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
       const res = await getAiClient().evaluateReview({ phrase: currentPhrase, input });
       setEvalResult(res);
       setRevealed(true);
-      await recordPhraseReview(currentPhrase.id, res.passed);
     } catch (err) {
       setError(err instanceof Error ? err.message : '判定に失敗しました。もう一度お試しください。');
     } finally {
@@ -58,20 +73,20 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
     setError(null);
   };
 
-  const handleNextAfterResult = (passed: boolean) => {
+  const handleRateAndNext = async (rating: ReviewRating) => {
+    if (!currentPhrase) return;
     player.stop();
-    setResults((prev) => [...prev, { phrase: currentPhrase, passed }]);
+    const intervals = previewFsrsIntervals(currentPhrase, mountNow);
+    await recordPhraseReview(currentPhrase.id, rating);
+    setResults((prev) => [
+      ...prev,
+      { phrase: currentPhrase, rating, nextLabel: intervals[rating] },
+    ]);
     setEvalResult(null);
     setLastAudio(null);
     setRevealed(false);
     setError(null);
     setCurrentIndex((i) => i + 1);
-  };
-
-  const handleSelfAssess = async (passed: boolean) => {
-    if (!currentPhrase) return;
-    await recordPhraseReview(currentPhrase.id, passed);
-    handleNextAfterResult(passed);
   };
 
   if (queue.length === 0) {
@@ -104,7 +119,7 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
   }
 
   if (isComplete) {
-    const passedCount = results.filter((r) => r.passed).length;
+    const passedCount = results.filter((r) => r.rating >= 2).length;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         <header className="top-bar">
@@ -118,38 +133,52 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
         <main className="warmup-stage" style={{ justifyContent: 'center' }}>
           <section className="review-card" style={{ textAlign: 'center' }}>
             <p className="review-hero__eyebrow" style={{ color: 'var(--coach-ink)' }}>
-              STEP 3 COMPLETE
+              FSRS REVIEW COMPLETE
             </p>
             <h2 style={{ fontSize: 22, fontWeight: 800 }}>
               {passedCount} / {results.length} 問 クリア！
             </h2>
             <p style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>
-              短時間でも声に出して思い出した表現はしっかり定着します。
+              忘却曲線をもとに、それぞれの次回復習タイミングを自動計算しました。
             </p>
 
             <div className="stack-sm" style={{ textAlign: 'left', marginTop: 6 }}>
-              {results.map((entry, idx) => (
-                <div
-                  key={`${entry.phrase.id}-${idx}`}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 12,
-                    background: entry.passed ? 'var(--coach-bg)' : 'var(--warn-bg)',
-                    border: `1px solid ${entry.passed ? 'var(--coach-border)' : 'var(--warn-border)'}`,
-                    fontSize: 13,
-                  }}
-                >
-                  <div className="row-between">
-                    <strong style={{ fontFamily: 'var(--font-display)' }}>{entry.phrase.english}</strong>
-                    <span style={{ fontSize: 11.5, fontWeight: 700, color: entry.passed ? 'var(--coach-ink)' : 'var(--warn-ink)' }}>
-                      {entry.passed ? '言えた！' : 'また復習'}
-                    </span>
+              {results.map((entry, idx) => {
+                const ok = entry.rating >= 2;
+                const label =
+                  RATING_OPTIONS.find((opt) => opt.rating === entry.rating)?.label ?? '言えた';
+                return (
+                  <div
+                    key={`${entry.phrase.id}-${idx}`}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 12,
+                      background: ok ? 'var(--coach-bg)' : 'var(--warn-bg)',
+                      border: `1px solid ${ok ? 'var(--coach-border)' : 'var(--warn-border)'}`,
+                      fontSize: 13,
+                    }}
+                  >
+                    <div className="row-between">
+                      <strong style={{ fontFamily: 'var(--font-display)' }}>
+                        {entry.phrase.english}
+                      </strong>
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          color: ok ? 'var(--coach-ink)' : 'var(--warn-ink)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {label} · {entry.nextLabel}
+                      </span>
+                    </div>
+                    <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                      {entry.phrase.japanese}
+                    </p>
                   </div>
-                  <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                    {entry.phrase.japanese}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
             <button
@@ -172,6 +201,10 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
     evalResult && !evalResult.pronunciationFeedback
       ? compareSpokenWords(currentPhrase.english, evalResult.userTranscript)
       : [];
+  const intervalPreview = previewFsrsIntervals(currentPhrase, mountNow);
+  const retrievabilityPct = Math.round(calculateRetrievability(currentPhrase, mountNow) * 100);
+  const isNewCard = currentPhrase.reviewCount === 0 && !currentPhrase.lastReviewedAt;
+  const suggestedRating = evalResult ? suggestRatingFromReviewEval(evalResult) : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -191,7 +224,7 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
         </button>
 
         <div className="top-bar__title-group">
-          <h1 className="top-bar__title">3分復習（瞬発リトライ）</h1>
+          <h1 className="top-bar__title">3分復習（FSRS 科学的間隔）</h1>
           <div className="top-bar__meta">
             <span className="mode-tag mode-tag--coach">
               第 {currentIndex + 1} / {queue.length} 問
@@ -202,12 +235,20 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
 
       <main className="warmup-stage">
         <div className="progress-track">
-          <div className="progress-track__fill" style={{ width: `${progressPct}%`, background: 'var(--coach-ink)' }} />
+          <div
+            className="progress-track__fill"
+            style={{ width: `${progressPct}%`, background: 'var(--coach-ink)' }}
+          />
         </div>
 
         <section className="review-card">
           <div className="row-between">
-            <span className="level-badge">{currentPhrase.scenarioTitleJa}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span className="level-badge">{currentPhrase.scenarioTitleJa}</span>
+              <span className="retention-pill">
+                {isNewCard ? '新規フレーズ' : `記憶保持率 ${retrievabilityPct}%`}
+              </span>
+            </div>
             <span className="mastery-dots" aria-label={`定着度 ${currentPhrase.masteryLevel}/3`}>
               {[0, 1, 2].map((dot) => (
                 <span
@@ -324,24 +365,15 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                 <p style={{ marginTop: 3 }}>{evalResult.feedbackJa}</p>
               </div>
 
-              <div className="review-btn-pair">
-                <button
-                  id="review-retry-pronunciation"
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleRetryCurrent}
-                >
-                  もう一度発音し直す
-                </button>
-                <button
-                  id="review-next-after-eval"
-                  type="button"
-                  className={evalResult.passed ? 'btn-sage' : 'btn-primary'}
-                  onClick={() => handleNextAfterResult(evalResult.passed)}
-                >
-                  {currentIndex === queue.length - 1 ? '結果を見る' : '次の問題へ'}
-                </button>
-              </div>
+              <button
+                id="review-retry-pronunciation"
+                type="button"
+                className="btn-secondary"
+                style={{ width: '100%' }}
+                onClick={handleRetryCurrent}
+              >
+                もう一度発音し直す
+              </button>
             </div>
           )}
 
@@ -362,25 +394,36 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
             </button>
           )}
 
-          {revealed && !evalResult && (
-            <div className="review-btn-pair">
-              <button
-                id="review-assess-retry"
-                type="button"
-                className="btn-secondary"
-                onClick={() => void handleSelfAssess(false)}
-              >
-                もう一回
-              </button>
-              <button
-                id="review-assess-pass"
-                type="button"
-                className="btn-sage"
-                onClick={() => void handleSelfAssess(true)}
-              >
-                <CheckIcon size={16} />
-                言えた！
-              </button>
+          {(revealed || evalResult) && (
+            <div className="fsrs-rating-section">
+              <p className="fsrs-rating-title">
+                {suggestedRating
+                  ? '手応えを選ぶと次回タイミングを自動調整（★がAIおすすめ）'
+                  : '言えた手応えを選んでください（次回の間隔を自動計算）'}
+              </p>
+              <div className="fsrs-rating-grid" role="group" aria-label="FSRS自己評価">
+                {RATING_OPTIONS.map((opt) => {
+                  const isSuggested = suggestedRating === opt.rating;
+                  return (
+                    <button
+                      key={opt.rating}
+                      id={`review-rate-${opt.rating}`}
+                      type="button"
+                      className={`fsrs-rate-btn fsrs-rate-btn--${opt.tone} ${
+                        isSuggested ? 'fsrs-rate-btn--suggested' : ''
+                      }`}
+                      onClick={() => void handleRateAndNext(opt.rating)}
+                    >
+                      <span className="fsrs-rate-btn__label">
+                        {isSuggested ? `★ ${opt.label}` : opt.label}
+                      </span>
+                      <span className="fsrs-rate-btn__interval">
+                        {intervalPreview[opt.rating]}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           )}
         </section>

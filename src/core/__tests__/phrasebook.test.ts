@@ -76,7 +76,8 @@ describe('Phrasebook & 3-minute review queue', () => {
     expect(queue.map((p) => p.id)).toEqual(['due-m0-a', 'due-m0-b', 'due-m1']);
   });
 
-  it('advances mastery interval on pass and resets to 10-min retry on fail', () => {
+  it('advances FSRS interval on pass/ratings and resets to 10-min retry on fail', () => {
+    const day = 24 * 60 * 60 * 1000;
     const now = 1_000_000;
     const phrase = createPhraseFromExtracted(
       {
@@ -90,20 +91,22 @@ describe('Phrasebook & 3-minute review queue', () => {
     );
 
     const pass1 = recordReviewOutcome(phrase, true, now);
-    expect(pass1.masteryLevel).toBe(1);
+    expect(pass1.fsrs).toBeDefined();
     expect(pass1.reviewCount).toBe(1);
-    expect(pass1.nextReviewAt).toBe(now + 24 * 60 * 60 * 1000);
+    expect(pass1.nextReviewAt - now).toBeGreaterThanOrEqual(day);
 
-    const pass2 = recordReviewOutcome(pass1, true, now);
-    expect(pass2.masteryLevel).toBe(2);
-    expect(pass2.nextReviewAt).toBe(now + 3 * 24 * 60 * 60 * 1000);
+    const pass2 = recordReviewOutcome(pass1, 3, pass1.nextReviewAt);
+    expect(pass2.reviewCount).toBe(2);
+    expect(pass2.nextReviewAt - pass1.nextReviewAt).toBeGreaterThan(pass1.nextReviewAt - now);
 
-    const pass3 = recordReviewOutcome(pass2, true, now);
-    expect(pass3.masteryLevel).toBe(3);
-    expect(pass3.nextReviewAt).toBe(now + 7 * 24 * 60 * 60 * 1000);
+    const pass3 = recordReviewOutcome(pass2, 4, pass2.nextReviewAt);
+    expect(pass3.masteryLevel).toBeGreaterThanOrEqual(2);
+    expect(pass3.nextReviewAt - pass2.nextReviewAt).toBeGreaterThan(pass2.nextReviewAt - pass1.nextReviewAt);
 
-    const failed = recordReviewOutcome(pass3, false, now);
+    const failed = recordReviewOutcome(pass3, false, pass3.nextReviewAt);
     expect(failed.masteryLevel).toBe(0);
-    expect(failed.nextReviewAt).toBe(now + 10 * 60 * 1000);
+    expect(failed.fsrs?.state).toBe('relearning');
+    expect(failed.fsrs?.lapses).toBe(1);
+    expect(failed.nextReviewAt).toBe(pass3.nextReviewAt + 10 * 60 * 1000);
   });
 });

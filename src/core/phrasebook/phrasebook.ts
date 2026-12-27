@@ -1,12 +1,5 @@
-import type { ExtractedPhrase, PhraseItem, Scenario } from '../types';
-
-const TEN_MINUTES_MS = 10 * 60 * 1000;
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-const REVIEW_INTERVALS_MS: Record<1 | 2 | 3, number> = {
-  1: ONE_DAY_MS,
-  2: 3 * ONE_DAY_MS,
-  3: 7 * ONE_DAY_MS,
-};
+import type { ExtractedPhrase, PhraseItem, ReviewRating, Scenario } from '../types';
+import { calculateRetrievability, scheduleFsrsReview } from './fsrs';
 
 function normalizePhraseKey(english: string): string {
   return english.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -86,13 +79,15 @@ export function selectQuickReviewQueue(
     const bDue = b.nextReviewAt <= now ? 0 : 1;
     if (aDue !== bDue) return aDue - bDue;
 
+    const aRet = calculateRetrievability(a, now);
+    const bRet = calculateRetrievability(b, now);
+    if (Math.abs(aRet - bRet) > 0.0001) {
+      return aRet - bRet;
+    }
+
     if (a.masteryLevel !== b.masteryLevel) {
       return a.masteryLevel - b.masteryLevel;
     }
-
-    const aReviewed = a.lastReviewedAt ?? 0;
-    const bReviewed = b.lastReviewedAt ?? 0;
-    if (aReviewed !== bReviewed) return aReviewed - bReviewed;
 
     return a.nextReviewAt - b.nextReviewAt;
   });
@@ -102,25 +97,19 @@ export function selectQuickReviewQueue(
 
 export function recordReviewOutcome(
   phrase: PhraseItem,
-  passed: boolean,
+  outcome: boolean | ReviewRating,
   now = Date.now()
 ): PhraseItem {
-  if (!passed) {
-    return {
-      ...phrase,
-      lastReviewedAt: now,
-      nextReviewAt: now + TEN_MINUTES_MS,
-      reviewCount: phrase.reviewCount + 1,
-      masteryLevel: 0,
-    };
-  }
+  const rating: ReviewRating =
+    typeof outcome === 'boolean' ? (outcome ? 3 : 1) : outcome;
+  const scheduled = scheduleFsrsReview(phrase, rating, now);
 
-  const nextMastery = Math.min(3, phrase.masteryLevel + 1) as 1 | 2 | 3;
   return {
     ...phrase,
     lastReviewedAt: now,
-    nextReviewAt: now + REVIEW_INTERVALS_MS[nextMastery],
+    nextReviewAt: scheduled.nextReviewAt,
     reviewCount: phrase.reviewCount + 1,
-    masteryLevel: nextMastery,
+    masteryLevel: scheduled.masteryLevel,
+    fsrs: scheduled.fsrs,
   };
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'koetalk-shell-v6';
+const CACHE_NAME = 'koetalk-shell-v7';
 const APP_SHELL = [
   './',
   './manifest.webmanifest',

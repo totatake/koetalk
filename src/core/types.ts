@@ -119,6 +119,20 @@ export type ChatMessage = {
   recordedAudio?: { base64: string; mimeType: string };
 };
 
+export type ReviewRating = 1 | 2 | 3 | 4;
+
+export type FsrsState = 'new' | 'learning' | 'review' | 'relearning';
+
+export type FsrsCardData = {
+  stability: number;
+  difficulty: number;
+  elapsedDays: number;
+  scheduledDays: number;
+  reps: number;
+  lapses: number;
+  state: FsrsState;
+};
+
 export type PhraseItem = {
   id: string;
   english: string;
@@ -133,6 +147,7 @@ export type PhraseItem = {
   nextReviewAt: number;
   reviewCount: number;
   masteryLevel: 0 | 1 | 2 | 3;
+  fsrs?: FsrsCardData;
 };
 
 export type SessionRecord = {
@@ -157,6 +172,7 @@ export type AppSettings = {
   showJapaneseTranslation: boolean;
   autoPlayAiVoice: boolean;
   pttInputMode: 'hold' | 'toggle';
+  reminderTime: string;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -167,4 +183,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showJapaneseTranslation: true,
   autoPlayAiVoice: true,
   pttInputMode: 'hold',
+  reminderTime: '21:00',
 };

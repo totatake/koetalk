@@ -1,4 +1,4 @@
-import { upsertPhrase } from '../phrasebook/phrasebook';
+import { isValidFsrsCard } from '../phrasebook/fsrs';
 import type {
   AppSettings,
   ChatMessage,
@@ -36,6 +36,13 @@ function asMasteryLevel(value: unknown): 0 | 1 | 2 | 3 {
   return 0;
 }
 
+function pickReminderTime(raw: unknown): string {
+  if (typeof raw === 'string' && /^\d{1,2}:\d{2}$/.test(raw.trim())) {
+    return raw.trim();
+  }
+  return '21:00';
+}
+
 function pickPreferences(raw: unknown): BackupPreferences {
   const src = isRecord(raw) ? raw : {};
   const speechRate = asFiniteNumber(src.speechRate, 0.95);
@@ -52,6 +59,7 @@ function pickPreferences(raw: unknown): BackupPreferences {
       typeof src.showJapaneseTranslation === 'boolean' ? src.showJapaneseTranslation : true,
     autoPlayAiVoice: typeof src.autoPlayAiVoice === 'boolean' ? src.autoPlayAiVoice : true,
     pttInputMode: src.pttInputMode === 'toggle' ? 'toggle' : 'hold',
+    reminderTime: pickReminderTime(src.reminderTime),
   };
 }
 
@@ -98,6 +106,7 @@ function normalizePhrase(raw: unknown, fallbackTime: number): PhraseItem | null 
     nextReviewAt: asFiniteNumber(raw.nextReviewAt, createdAt),
     reviewCount: Math.max(0, Math.floor(asFiniteNumber(raw.reviewCount, 0))),
     masteryLevel: asMasteryLevel(raw.masteryLevel),
+    ...(isValidFsrsCard(raw.fsrs) ? { fsrs: raw.fsrs } : {}),
   };
 }
 
@@ -204,6 +213,7 @@ export function createBackupPayload(
       showJapaneseTranslation: safePreferences.showJapaneseTranslation,
       autoPlayAiVoice: safePreferences.autoPlayAiVoice,
       pttInputMode: safePreferences.pttInputMode,
+      reminderTime: safePreferences.reminderTime,
     },
   };
 }
@@ -284,22 +294,47 @@ export function parseBackupJson(
   };
 }
 
+function normalizePhraseKeyForMerge(english: string): string {
+  return english.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export function mergeRestoredPhrases(
   existing: PhraseItem[],
   incoming: PhraseItem[]
 ): { merged: PhraseItem[]; addedCount: number; updatedCount: number } {
-  let merged = [...existing];
+  const merged = [...existing];
   let addedCount = 0;
   let updatedCount = 0;
 
   for (const item of incoming) {
-    const result = upsertPhrase(merged, item);
-    merged = result.phrases;
-    if (result.isNew) {
+    const key = normalizePhraseKeyForMerge(item.english);
+    const idx = merged.findIndex((p) => normalizePhraseKeyForMerge(p.english) === key);
+    if (idx === -1) {
+      merged.push(item);
       addedCount += 1;
-    } else {
-      updatedCount += 1;
+      continue;
     }
+
+    const current = merged[idx];
+    const currentReviewed = current.lastReviewedAt ?? -1;
+    const incomingReviewed = item.lastReviewedAt ?? -1;
+    const preferIncomingReview =
+      incomingReviewed > currentReviewed ||
+      (incomingReviewed === currentReviewed && item.reviewCount > current.reviewCount);
+
+    const base = preferIncomingReview ? item : current;
+    merged[idx] = {
+      ...current,
+      japanese: item.japanese || current.japanese,
+      simpleAlternative: item.simpleAlternative || current.simpleAlternative,
+      nuanceNote: item.nuanceNote || current.nuanceNote,
+      lastReviewedAt: base.lastReviewedAt,
+      nextReviewAt: base.nextReviewAt,
+      reviewCount: base.reviewCount,
+      masteryLevel: base.masteryLevel,
+      fsrs: base.fsrs ?? current.fsrs ?? item.fsrs,
+    };
+    updatedCount += 1;
   }
 
   merged.sort((a, b) => b.createdAt - a.createdAt);

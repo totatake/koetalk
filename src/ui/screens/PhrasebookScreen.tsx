@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { calculateRetrievability, DAY_MS } from '../../core/phrasebook/fsrs';
 import { useApp } from '../context/appContextStore';
 import { BookOpenIcon, SparklesIcon, TrashIcon, VolumeIcon } from '../components/Icons';
 
@@ -7,6 +8,15 @@ type PhrasebookScreenProps = {
 };
 
 type PhraseFilter = 'all' | 'due' | 'mastered';
+
+function formatNextDue(nextReviewAt: number, now: number): string {
+  const diff = nextReviewAt - now;
+  if (diff <= 0) return '今すぐ復習';
+  const hours = Math.round(diff / (60 * 60 * 1000));
+  if (hours < 24) return `あと${Math.max(1, hours)}時間`;
+  const days = Math.round(diff / DAY_MS);
+  return `あと${days}日`;
+}
 
 export function PhrasebookScreen({ onStartReview }: PhrasebookScreenProps) {
   const { phrases, removePhrase, seedSamplePhrases, player, settings } = useApp();
@@ -92,65 +102,77 @@ export function PhrasebookScreen({ onStartReview }: PhrasebookScreenProps) {
         </div>
       ) : (
         <div className="stack-md">
-          {filtered.map((item) => (
-            <article key={item.id} className="phrase-card">
-              <div className="row-between">
-                <span className="level-badge">{item.scenarioTitleJa}</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span className="mastery-dots" aria-label={`定着度 ${item.masteryLevel}/3`}>
-                    {[0, 1, 2].map((dot) => (
-                      <span
-                        key={dot}
-                        className={`mastery-dot ${dot < item.masteryLevel ? 'mastery-dot--filled' : ''}`}
-                      />
-                    ))}
-                  </span>
+          {filtered.map((item) => {
+            const isNew = item.reviewCount === 0 && !item.lastReviewedAt;
+            const retentionPct = Math.round(calculateRetrievability(item, now) * 100);
+            const dueText = formatNextDue(item.nextReviewAt, now);
+            const isDue = item.nextReviewAt <= now;
+
+            return (
+              <article key={item.id} className="phrase-card">
+                <div className="row-between">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <span className="level-badge">{item.scenarioTitleJa}</span>
+                    <span className={`retention-pill ${isDue ? 'retention-pill--due' : ''}`}>
+                      {isNew ? '新規' : `保持率 ${retentionPct}%`} · {dueText}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span className="mastery-dots" aria-label={`定着度 ${item.masteryLevel}/3`}>
+                      {[0, 1, 2].map((dot) => (
+                        <span
+                          key={dot}
+                          className={`mastery-dot ${dot < item.masteryLevel ? 'mastery-dot--filled' : ''}`}
+                        />
+                      ))}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-text"
+                      aria-label={`${item.english}を削除`}
+                      onClick={() => void removePhrase(item.id)}
+                      style={{ color: 'var(--ink-tertiary)' }}
+                    >
+                      <TrashIcon size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                  <div>
+                    <p style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>
+                      {item.english}
+                    </p>
+                    <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                      {item.japanese}
+                    </p>
+                  </div>
                   <button
                     type="button"
-                    className="btn-text"
-                    aria-label={`${item.english}を削除`}
-                    onClick={() => void removePhrase(item.id)}
-                    style={{ color: 'var(--ink-tertiary)' }}
+                    className="icon-btn"
+                    aria-label="音声を再生"
+                    onClick={() => {
+                      player.unlock?.();
+                      void player.speakText(item.english, 'en-US', {
+                        rate: settings.speechRate,
+                      });
+                    }}
                   >
-                    <TrashIcon size={15} />
+                    <VolumeIcon size={16} />
                   </button>
                 </div>
-              </div>
 
-              <div className="row-between" style={{ alignItems: 'flex-start' }}>
-                <div>
-                  <p style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>
-                    {item.english}
+                {item.simpleAlternative && (
+                  <p style={{ fontSize: 12, color: 'var(--coach-ink)' }}>
+                    シンプル版: {item.simpleAlternative}
                   </p>
-                  <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                    {item.japanese}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="音声を再生"
-                  onClick={() => {
-                    player.unlock?.();
-                    void player.speakText(item.english, 'en-US', {
-                      rate: settings.speechRate,
-                    });
-                  }}
-                >
-                  <VolumeIcon size={16} />
-                </button>
-              </div>
-
-              {item.simpleAlternative && (
-                <p style={{ fontSize: 12, color: 'var(--coach-ink)' }}>
-                  シンプル版: {item.simpleAlternative}
+                )}
+                <p style={{ fontSize: 12, color: 'var(--ink-tertiary)', lineHeight: 1.45 }}>
+                  {item.nuanceNote}
                 </p>
-              )}
-              <p style={{ fontSize: 12, color: 'var(--ink-tertiary)', lineHeight: 1.45 }}>
-                {item.nuanceNote}
-              </p>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       )}
     </main>

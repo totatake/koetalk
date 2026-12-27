@@ -20,6 +20,7 @@ import {
   DEFAULT_SETTINGS,
   type AppSettings,
   type PhraseItem,
+  type ReviewRating,
   type SessionRecord,
 } from '../../core/types';
 import { AppContext, type AppContextValue } from './appContextStore';
@@ -110,10 +111,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const recordPhraseReview = useCallback(
-    async (phraseId: string, passed: boolean) => {
+    async (phraseId: string, outcome: boolean | ReviewRating) => {
       const target = phrasesRef.current.find((p) => p.id === phraseId);
       if (!target) return null;
-      const updated = recordReviewOutcome(target, passed);
+      const updated = recordReviewOutcome(target, outcome);
       const next = phrasesRef.current.map((p) => (p.id === phraseId ? updated : p));
       phrasesRef.current = next;
       setPhrases(next);
