@@ -12,6 +12,7 @@ import type {
   Scenario,
   TurnInput,
 } from '../types';
+import type { AdaptiveLearnerContext } from '../conversation/adaptiveContext';
 import {
   buildScenarioGenSystemInstruction,
   normalizeGeneratedScenario,
@@ -42,6 +43,7 @@ export type SendTurnParams = {
   input: TurnInput;
   currentMode: ConversationMode;
   pendingCoachTarget?: string;
+  adaptiveContext?: AdaptiveLearnerContext;
 };
 
 export type EvaluateReviewParams = {
@@ -155,7 +157,8 @@ export class GeminiClient implements AiConversationClient {
     const systemText = buildRoleplaySystemInstruction(
       params.scenario,
       params.currentMode,
-      params.pendingCoachTarget
+      params.pendingCoachTarget,
+      params.adaptiveContext
     );
 
     const contents = [

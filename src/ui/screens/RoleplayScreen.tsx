@@ -14,6 +14,7 @@ import {
   toSessionRecord,
   type ConversationState,
 } from '../../core/conversation/stateMachine';
+import { buildAdaptiveContext } from '../../core/conversation/adaptiveContext';
 import { buildSessionSummary } from '../../core/conversation/sessionSummary';
 import { createPhraseFromExtracted } from '../../core/phrasebook/phrasebook';
 import type { GrammarFeedback, Scenario, TurnInput } from '../../core/types';
@@ -54,6 +55,8 @@ export function RoleplayScreen({
     player,
     recorder,
     speechRecognizer,
+    phrases,
+    sessions,
     settings,
     isLiveMode,
     getAiClient,
@@ -62,6 +65,7 @@ export function RoleplayScreen({
     updateSettings,
   } = useApp();
 
+  const [adaptiveContext] = useState(() => buildAdaptiveContext(phrases, sessions));
   const [state, setState] = useState<ConversationState>(() =>
     createInitialConversationState(scenario)
   );
@@ -152,6 +156,7 @@ export function RoleplayScreen({
           input,
           currentMode: current.phase === 'coach' ? 'coach' : 'roleplay',
           pendingCoachTarget: pendingTarget,
+          adaptiveContext,
         });
 
         if (turnGen !== generationRef.current) return;
@@ -199,7 +204,7 @@ export function RoleplayScreen({
         setState((prev) => setConversationError(prev, message));
       }
     },
-    [addOrUpdatePhrase, getAiClient, player, settings.autoPlayAiVoice, settings.speechRate, showToast]
+    [adaptiveContext, addOrUpdatePhrase, getAiClient, player, settings.autoPlayAiVoice, settings.speechRate, showToast]
   );
 
   const handleRecorded = useCallback(

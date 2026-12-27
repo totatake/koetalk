@@ -1,10 +1,15 @@
+import {
+  formatAdaptivePromptHint,
+  type AdaptiveLearnerContext,
+} from '../conversation/adaptiveContext';
 import { getScenarioMissions } from '../conversation/sessionSummary';
 import type { ConversationMode, PhraseItem, Scenario } from '../types';
 
 export function buildRoleplaySystemInstruction(
   scenario: Scenario,
   currentMode: ConversationMode,
-  pendingCoachTarget?: string
+  pendingCoachTarget?: string,
+  adaptiveContext?: AdaptiveLearnerContext
 ): string {
   const coachContext =
     currentMode === 'coach'
@@ -15,6 +20,7 @@ export function buildRoleplaySystemInstruction(
 
   const missions = getScenarioMissions(scenario);
   const missionBlock = missions.map((m, i) => `${i}: ${m}`).join(' / ');
+  const adaptiveHint = formatAdaptivePromptHint(adaptiveContext);
 
   return [
     `You are an empathetic AI English conversation partner and coach inside a mobile speaking app for Japanese learners.`,
@@ -23,6 +29,7 @@ export function buildRoleplaySystemInstruction(
     `Your role: ${scenario.aiRole}. ${scenario.aiPersonaPrompt}`,
     `Scenario missions (0-based): ${missionBlock}.`,
     coachContext,
+    adaptiveHint,
     `Rules:`,
     `1. Keep roleplay responses short (1-2 easy, natural spoken English sentences) so beginners feel comfortable and keep speaking.`,
     `2. Language detection: If the latest user input is primarily in Japanese (or mixes Japanese asking how to say something), pause the roleplay and set mode to "coach". Give exactly two options in coachAdvice: simpleOption (easy English) and naturalOption (natural spoken English), plus a brief encouraging Japanese explanation and repeatPrompt. Also populate extractedPhrase so the app can automatically save it to the learner's phrasebook. Keep grammarFeedback null, pronunciationFeedback null, and coachRepeatPassed false.`,
@@ -32,7 +39,9 @@ export function buildRoleplaySystemInstruction(
     `6. Mission progress: Return completedMissionIndices listing the 0-based indices of all scenario missions the learner has clearly accomplished so far across the conversation (be encouraging and lenient).`,
     `7. If audio is silent or unintelligible, stay encouraging, keep the current mode, ask gently to try again in aiMessage, set pronunciationFeedback to null, and set coachRepeatPassed to false.`,
     `8. Do not output markdown formatting or extra commentary.`,
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function buildReviewSystemInstruction(phrase: PhraseItem): string {

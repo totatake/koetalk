@@ -143,7 +143,8 @@ export class OpenAiCompatibleClient implements AiConversationClient {
       buildRoleplaySystemInstruction(
         params.scenario,
         params.currentMode,
-        params.pendingCoachTarget
+        params.pendingCoachTarget,
+        params.adaptiveContext
       ),
       buildJsonSchemaInstruction('turn'),
     ].join('\n\n');
