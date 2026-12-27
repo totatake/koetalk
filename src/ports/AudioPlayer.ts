@@ -10,8 +10,14 @@ export type PlayableAudio = {
   mimeType: string;
 };
 
+export type PlayOptions = {
+  rate?: number;
+  onStart?: () => void;
+  onEnd?: () => void;
+};
+
 export interface AudioPlayer {
-  play(audioData: PlayableAudio): Promise<void>;
+  play(audioData: PlayableAudio, options?: PlayOptions): Promise<void>;
   speakText(
     text: string,
     lang: 'en-US' | 'ja-JP',

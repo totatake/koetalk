@@ -47,6 +47,25 @@ export function base64ToUint8Array(base64: string): Uint8Array {
   throw new Error('Base64 decoder is unavailable in this environment.');
 }
 
+export function uint8ArrayToBase64(bytes: Uint8Array): string {
+  if (typeof btoa === 'function') {
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      const slice = bytes.subarray(i, i + chunkSize);
+      binary += String.fromCharCode(...slice);
+    }
+    return btoa(binary);
+  }
+  const BufferCtor = (globalThis as {
+    Buffer?: { from(input: Uint8Array): { toString(enc: string): string } };
+  }).Buffer;
+  if (BufferCtor) {
+    return BufferCtor.from(bytes).toString('base64');
+  }
+  throw new Error('Base64 encoder is unavailable in this environment.');
+}
+
 export async function transcribeViaOpenAiWhisper(options: {
   baseUrl: string;
   apiKey?: string;

@@ -7,11 +7,16 @@ import {
   sanitizeApiKey,
   testGeminiConnection,
 } from '../../core/gemini/client';
+import {
+  GEMINI_TTS_VOICES,
+  getActiveTtsLabel,
+  OPENAI_TTS_VOICES,
+} from '../../core/ai/ttsSynthesizer';
 import type { AiProviderId, CustomAudioMode, DriveSyncScope } from '../../core/types';
 import { APP_VERSION, SW_CACHE_VERSION } from '../../core/version';
 import type { LocalAiStatus } from '../../ports/LocalAi';
 import { useApp } from '../context/appContextStore';
-import { EyeIcon, EyeOffIcon, TrashIcon } from '../components/Icons';
+import { EyeIcon, EyeOffIcon, TrashIcon, VolumeIcon } from '../components/Icons';
 
 const PRESET_GEMINI_MODELS = [
   { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite（推奨・高速）' },
@@ -50,6 +55,7 @@ export function SettingsScreen() {
     settings,
     isLiveMode,
     providerLabel,
+    player,
     localAiRuntime,
     updateSettings,
     exportBackupJson,
@@ -1033,6 +1039,141 @@ export function SettingsScreen() {
               );
             })}
           </div>
+        </div>
+
+        <div className="stack-sm">
+          <div className="row-between" style={{ gap: 8 }}>
+            <span className="field-label" style={{ margin: 0 }}>AI 読み上げ音声</span>
+            {settings.ttsEngine === 'ai' && (
+              <span style={{ fontSize: 11.5, color: 'var(--coach-ink)', fontWeight: 600 }}>
+                {getActiveTtsLabel(settings)}
+              </span>
+            )}
+          </div>
+          <div className="segmented-control">
+            <button
+              id="tts-engine-browser"
+              type="button"
+              className={`segmented-control__item ${
+                settings.ttsEngine === 'browser' ? 'segmented-control__item--active' : ''
+              }`}
+              onClick={() => void updateSettings({ ttsEngine: 'browser' })}
+            >
+              標準音声（無料）
+            </button>
+            <button
+              id="tts-engine-ai"
+              type="button"
+              className={`segmented-control__item ${
+                settings.ttsEngine === 'ai' ? 'segmented-control__item--active' : ''
+              }`}
+              onClick={() => void updateSettings({ ttsEngine: 'ai' })}
+            >
+              高音質 AI 音声
+            </button>
+          </div>
+
+          {settings.ttsEngine === 'ai' && (
+            <div className="stack-sm" style={{ paddingTop: 2 }}>
+              <div className="row-between" style={{ gap: 8 }}>
+                <label htmlFor="setting-ai-tts-voice" className="field-label" style={{ margin: 0, flexShrink: 0 }}>
+                  声のタイプ
+                </label>
+                <button
+                  id="test-ai-tts-btn"
+                  type="button"
+                  className="msg-audio-btn"
+                  onClick={() => {
+                    player.unlock?.();
+                    void player.speakText(
+                      'Hi there! Welcome in. What can I get started for you today?',
+                      'en-US',
+                      { rate: settings.speechRate }
+                    );
+                  }}
+                >
+                  <VolumeIcon size={13} />
+                  試聴する
+                </button>
+              </div>
+              <select
+                id="setting-ai-tts-voice"
+                className="field-select"
+                value={settings.aiTtsVoice}
+                onChange={(e) => void updateSettings({ aiTtsVoice: e.target.value })}
+              >
+                <option value="auto">おすすめ自動（Gemini: Kore / OpenAI: nova）</option>
+                <optgroup label="Gemini 音声">
+                  {GEMINI_TTS_VOICES.map((voice) => (
+                    <option key={voice} value={voice}>
+                      {voice}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="OpenAI 音声">
+                  {OPENAI_TTS_VOICES.map((voice) => (
+                    <option key={voice} value={voice}>
+                      {voice}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+
+              {(settings.aiProvider === 'openai_compatible' ||
+                settings.customTtsBaseUrl.trim().length > 0) && (
+                <div>
+                  <label htmlFor="setting-ai-tts-custom-voice" className="field-label">
+                    カスタム声ID（Kokoro / Piper等・任意）
+                  </label>
+                  <input
+                    id="setting-ai-tts-custom-voice"
+                    type="text"
+                    className="field-input"
+                    placeholder="例: af_heart"
+                    value={settings.aiTtsVoice === 'auto' ? '' : settings.aiTtsVoice}
+                    onChange={(e) =>
+                      void updateSettings({ aiTtsVoice: e.target.value.trim() || 'auto' })
+                    }
+                  />
+                </div>
+              )}
+
+              <details className="settings-details">
+                <summary>自宅AI・互換TTSエンドポイント（任意）</summary>
+                <div className="stack-sm" style={{ marginTop: 10 }}>
+                  <div>
+                    <label htmlFor="setting-custom-tts-url" className="field-label">
+                      TTS Base URL（OpenAI互換 /audio/speech）
+                    </label>
+                    <input
+                      id="setting-custom-tts-url"
+                      type="url"
+                      className="field-input"
+                      placeholder="例: https://home.tailnet.ts.net/v1"
+                      value={settings.customTtsBaseUrl}
+                      onChange={(e) => void updateSettings({ customTtsBaseUrl: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="setting-custom-tts-model" className="field-label">
+                      TTSモデル名
+                    </label>
+                    <input
+                      id="setting-custom-tts-model"
+                      type="text"
+                      className="field-input"
+                      placeholder="tts-1 / kokoro"
+                      value={settings.customTtsModel}
+                      onChange={(e) => void updateSettings({ customTtsModel: e.target.value })}
+                    />
+                  </div>
+                </div>
+              </details>
+              <p className="field-helper" style={{ marginTop: 0 }}>
+                英語セリフのみ AI 音声で再生し、同じ文はメモリキャッシュで再利用します。接続できない時や日本語は自動で標準音声に切り替わります。
+              </p>
+            </div>
+          )}
         </div>
 
         <div>

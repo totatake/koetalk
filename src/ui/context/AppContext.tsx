@@ -10,6 +10,7 @@ import {
   getProviderBadgeLabel,
   isProviderConfigured,
 } from '../../core/ai/clientFactory';
+import { AiTtsSynthesizer, resolveAiTtsConfig } from '../../core/ai/ttsSynthesizer';
 import {
   createBackupPayload,
   mergeRestoredPhrases,
@@ -97,6 +98,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const isLiveMode = isProviderConfigured(settings);
   const providerLabel = getProviderBadgeLabel(settings);
+
+  const ttsSynthesizerRef = useRef<AiTtsSynthesizer | null>(null);
+
+  useEffect(() => {
+    const config = resolveAiTtsConfig(settings, { geminiBaseUrls: GEMINI_API_BASE_URLS });
+    if (!ttsSynthesizerRef.current) {
+      ttsSynthesizerRef.current = new AiTtsSynthesizer(config);
+    } else {
+      ttsSynthesizerRef.current.updateConfig(config);
+    }
+    if (config) {
+      const synth = ttsSynthesizerRef.current;
+      adapters.player.setExternalSynthesizer((text, lang, rate) =>
+        synth.synthesize(text, lang, rate)
+      );
+    } else {
+      adapters.player.setExternalSynthesizer(null);
+    }
+  }, [adapters.player, settings]);
 
   const getAiClient = useCallback((): AiConversationClient => {
     return createAiClient(settingsRef.current, {

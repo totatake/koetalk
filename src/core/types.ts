@@ -171,6 +171,8 @@ export type CustomAudioMode = 'transcribe_then_chat' | 'native_audio';
 
 export type DriveSyncScope = 'appdata' | 'file';
 
+export type TtsEngine = 'browser' | 'ai';
+
 export type AppSettings = {
   aiProvider: AiProviderId;
   geminiApiKey: string;
@@ -189,6 +191,10 @@ export type AppSettings = {
   driveSyncScope: DriveSyncScope;
   lastDriveSyncAt: string | null;
   speechRate: number;
+  ttsEngine: TtsEngine;
+  aiTtsVoice: string;
+  customTtsBaseUrl: string;
+  customTtsModel: string;
   showSubtitles: boolean;
   showJapaneseTranslation: boolean;
   autoPlayAiVoice: boolean;
@@ -215,6 +221,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   driveSyncScope: 'appdata',
   lastDriveSyncAt: null,
   speechRate: 0.95,
+  ttsEngine: 'browser',
+  aiTtsVoice: 'auto',
+  customTtsBaseUrl: '',
+  customTtsModel: 'tts-1',
   showSubtitles: true,
   showJapaneseTranslation: true,
   autoPlayAiVoice: true,

@@ -1,4 +1,15 @@
-import type { AudioPlayer, PlayableAudio, SpeakOptions } from '../../ports/AudioPlayer';
+import type {
+  AudioPlayer,
+  PlayableAudio,
+  PlayOptions,
+  SpeakOptions,
+} from '../../ports/AudioPlayer';
+
+export type ExternalSpeechSynthesizer = (
+  text: string,
+  lang: 'en-US' | 'ja-JP',
+  rate: number
+) => Promise<PlayableAudio | null>;
 
 function clampRate(rate?: number): number {
   if (typeof rate !== 'number' || Number.isNaN(rate)) return 0.95;
@@ -34,6 +45,12 @@ export class WebPlayer implements AudioPlayer {
   private activeAudio: HTMLAudioElement | null = null;
   private safetyTimer: number | null = null;
   private unlocked = false;
+  private speakToken = 0;
+  private externalSynthesizer: ExternalSpeechSynthesizer | null = null;
+
+  setExternalSynthesizer(synthesizer: ExternalSpeechSynthesizer | null): void {
+    this.externalSynthesizer = synthesizer;
+  }
 
   isSpeaking(): boolean {
     return this.speaking;
@@ -53,6 +70,11 @@ export class WebPlayer implements AudioPlayer {
   }
 
   stop(): void {
+    this.speakToken += 1;
+    this.stopCurrentPlayback();
+  }
+
+  private stopCurrentPlayback(): void {
     if (this.safetyTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.safetyTimer);
       this.safetyTimer = null;
@@ -72,21 +94,37 @@ export class WebPlayer implements AudioPlayer {
     this.speaking = false;
   }
 
-  async play(audioData: PlayableAudio): Promise<void> {
+  async play(audioData: PlayableAudio, options?: PlayOptions): Promise<void> {
     this.stop();
-    if (typeof Audio === 'undefined') return;
+    await this.playInternal(audioData, options);
+  }
+
+  private async playInternal(audioData: PlayableAudio, options?: PlayOptions): Promise<void> {
+    if (typeof Audio === 'undefined') {
+      options?.onStart?.();
+      options?.onEnd?.();
+      return;
+    }
 
     const src = `data:${audioData.mimeType};base64,${audioData.base64}`;
     const audio = new Audio(src);
+    if (options?.rate !== undefined) {
+      audio.playbackRate = clampRate(options.rate);
+    }
     this.activeAudio = audio;
     this.speaking = true;
+    options?.onStart?.();
 
     await new Promise<void>((resolve) => {
+      let settled = false;
       const finish = () => {
+        if (settled) return;
+        settled = true;
         if (this.activeAudio === audio) {
           this.activeAudio = null;
         }
         this.speaking = false;
+        options?.onEnd?.();
         resolve();
       };
       audio.onended = finish;
@@ -100,15 +138,35 @@ export class WebPlayer implements AudioPlayer {
     lang: 'en-US' | 'ja-JP',
     options?: SpeakOptions
   ): Promise<void> {
-    this.stop();
+    const token = ++this.speakToken;
+    this.stopCurrentPlayback();
     const cleaned = text.trim();
+    const rate = clampRate(options?.rate);
+
+    if (cleaned && this.externalSynthesizer) {
+      try {
+        const audio = await this.externalSynthesizer(cleaned, lang, rate);
+        if (token !== this.speakToken) return;
+        if (audio) {
+          await this.playInternal(audio, {
+            rate,
+            onStart: options?.onStart,
+            onEnd: options?.onEnd,
+          });
+          return;
+        }
+      } catch {
+        // Fall through to browser speech synthesis.
+      }
+      if (token !== this.speakToken) return;
+    }
+
     if (!cleaned || typeof window === 'undefined' || !('speechSynthesis' in window)) {
       options?.onStart?.();
       options?.onEnd?.();
       return;
     }
 
-    const rate = clampRate(options?.rate);
     const utterance = new SpeechSynthesisUtterance(cleaned);
     utterance.lang = lang;
     utterance.rate = rate;

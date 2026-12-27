@@ -93,6 +93,16 @@ function pickPreferences(raw: unknown): BackupPreferences {
         : 'claude-sonnet-4-20250514',
     driveSyncScope: src.driveSyncScope === 'file' ? 'file' : 'appdata',
     speechRate: clampedRate,
+    ttsEngine: src.ttsEngine === 'ai' ? 'ai' : 'browser',
+    aiTtsVoice:
+      typeof src.aiTtsVoice === 'string' && src.aiTtsVoice.trim()
+        ? src.aiTtsVoice.trim()
+        : 'auto',
+    customTtsBaseUrl: typeof src.customTtsBaseUrl === 'string' ? src.customTtsBaseUrl.trim() : '',
+    customTtsModel:
+      typeof src.customTtsModel === 'string' && src.customTtsModel.trim()
+        ? src.customTtsModel.trim()
+        : 'tts-1',
     showSubtitles: typeof src.showSubtitles === 'boolean' ? src.showSubtitles : true,
     showJapaneseTranslation:
       typeof src.showJapaneseTranslation === 'boolean' ? src.showJapaneseTranslation : true,
@@ -271,6 +281,10 @@ export function createBackupPayload(
       claudeModel: safePreferences.claudeModel,
       driveSyncScope: safePreferences.driveSyncScope,
       speechRate: safePreferences.speechRate,
+      ttsEngine: safePreferences.ttsEngine,
+      aiTtsVoice: safePreferences.aiTtsVoice,
+      customTtsBaseUrl: safePreferences.customTtsBaseUrl,
+      customTtsModel: safePreferences.customTtsModel,
       showSubtitles: safePreferences.showSubtitles,
       showJapaneseTranslation: safePreferences.showJapaneseTranslation,
       autoPlayAiVoice: safePreferences.autoPlayAiVoice,
