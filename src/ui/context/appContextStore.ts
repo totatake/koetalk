@@ -11,6 +11,7 @@ export type AppContextValue = {
   sessions: SessionRecord[];
   settings: AppSettings;
   isLiveMode: boolean;
+  providerLabel: string;
   recorder: AudioRecorder;
   player: AudioPlayer;
   getAiClient: () => AiConversationClient;

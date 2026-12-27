@@ -1,17 +1,27 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import { testClaudeConnection } from '../../core/ai/claudeClient';
+import { DEFAULT_OPENAI_BASE_URL, testOpenAiCompatibleConnection } from '../../core/ai/openAiClient';
 import { parseBackupJson } from '../../core/backup/backup';
 import {
   DEFAULT_GEMINI_BASE_URL,
   sanitizeApiKey,
   testGeminiConnection,
 } from '../../core/gemini/client';
+import type { AiProviderId, CustomAudioMode } from '../../core/types';
 import { useApp } from '../context/appContextStore';
 import { EyeIcon, EyeOffIcon, TrashIcon } from '../components/Icons';
 
-const PRESET_MODELS = [
+const PRESET_GEMINI_MODELS = [
   { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite（推奨・高速）' },
   { id: 'gemini-3.8-flash', label: 'gemini-3.8-flash（高精度）' },
   { id: 'gemini-4-hydrogen', label: 'gemini-4-hydrogen（最新標準）' },
+];
+
+const PROVIDER_TABS: Array<{ id: AiProviderId; label: string }> = [
+  { id: 'gemini', label: 'Gemini' },
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'openai_compatible', label: '自宅AI・互換' },
+  { id: 'claude', label: 'Claude' },
 ];
 
 const SPEECH_RATES = [0.75, 0.9, 1.0, 1.15];
@@ -36,6 +46,7 @@ export function SettingsScreen() {
     sessions,
     settings,
     isLiveMode,
+    providerLabel,
     updateSettings,
     exportBackupJson,
     importBackupData,
@@ -43,9 +54,12 @@ export function SettingsScreen() {
   } = useApp();
 
   const [showKey, setShowKey] = useState(false);
-  const [keyDraft, setKeyDraft] = useState(settings.geminiApiKey);
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(settings.geminiApiKey);
+  const [openaiKeyDraft, setOpenaiKeyDraft] = useState(settings.openaiApiKey);
+  const [customKeyDraft, setCustomKeyDraft] = useState(settings.customApiKey);
+  const [claudeKeyDraft, setClaudeKeyDraft] = useState(settings.claudeApiKey);
   const [customModelMode, setCustomModelMode] = useState(
-    !PRESET_MODELS.some((m) => m.id === settings.geminiModel)
+    !PRESET_GEMINI_MODELS.some((m) => m.id === settings.geminiModel)
   );
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -57,34 +71,109 @@ export function SettingsScreen() {
   const [confirmClear, setConfirmClear] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSaveKey = async () => {
-    setTestResult(null);
-    const cleaned = sanitizeApiKey(keyDraft);
-    setKeyDraft(cleaned);
-    await updateSettings({ geminiApiKey: cleaned });
+  const flashSaved = () => {
     setSavedBanner(true);
     window.setTimeout(() => setSavedBanner(false), 2000);
   };
 
-  const handleTestConnection = async () => {
-    const keyToTest = sanitizeApiKey(keyDraft);
-    setKeyDraft(keyToTest);
-    if (!keyToTest) {
-      setTestResult({ ok: false, message: '先にGemini APIキーを入力してください。' });
-      return;
+  const handleSaveCurrentProvider = async () => {
+    setTestResult(null);
+    if (settings.aiProvider === 'gemini') {
+      const cleaned = sanitizeApiKey(geminiKeyDraft);
+      setGeminiKeyDraft(cleaned);
+      await updateSettings({ geminiApiKey: cleaned });
+    } else if (settings.aiProvider === 'openai') {
+      const cleaned = sanitizeApiKey(openaiKeyDraft);
+      setOpenaiKeyDraft(cleaned);
+      await updateSettings({ openaiApiKey: cleaned });
+    } else if (settings.aiProvider === 'openai_compatible') {
+      const cleaned = sanitizeApiKey(customKeyDraft);
+      setCustomKeyDraft(cleaned);
+      await updateSettings({ customApiKey: cleaned });
+    } else if (settings.aiProvider === 'claude') {
+      const cleaned = sanitizeApiKey(claudeKeyDraft);
+      setClaudeKeyDraft(cleaned);
+      await updateSettings({ claudeApiKey: cleaned });
     }
+    flashSaved();
+  };
+
+  const handleTestConnection = async () => {
     setTesting(true);
     setTestResult(null);
-    const res = await testGeminiConnection(
-      keyToTest,
-      settings.geminiModel,
-      undefined,
-      GEMINI_BASE_URLS
-    );
+    let res: { ok: boolean; message: string };
+
+    if (settings.aiProvider === 'gemini') {
+      const key = sanitizeApiKey(geminiKeyDraft);
+      setGeminiKeyDraft(key);
+      res = key
+        ? await testGeminiConnection(key, settings.geminiModel, undefined, GEMINI_BASE_URLS)
+        : { ok: false, message: '先にGemini APIキーを入力してください。' };
+      if (res.ok && key !== settings.geminiApiKey) {
+        await updateSettings({ geminiApiKey: key });
+      }
+    } else if (settings.aiProvider === 'openai') {
+      const key = sanitizeApiKey(openaiKeyDraft);
+      setOpenaiKeyDraft(key);
+      res = await testOpenAiCompatibleConnection({
+        kind: 'openai',
+        baseUrl: DEFAULT_OPENAI_BASE_URL,
+        apiKey: key,
+        model: settings.openaiModel,
+      });
+      if (res.ok && key !== settings.openaiApiKey) {
+        await updateSettings({ openaiApiKey: key });
+      }
+    } else if (settings.aiProvider === 'openai_compatible') {
+      const key = sanitizeApiKey(customKeyDraft);
+      setCustomKeyDraft(key);
+      res = await testOpenAiCompatibleConnection({
+        kind: 'openai_compatible',
+        baseUrl: settings.customBaseUrl,
+        apiKey: key,
+        model: settings.customModel,
+      });
+      if (res.ok && key !== settings.customApiKey) {
+        await updateSettings({ customApiKey: key });
+      }
+    } else {
+      const key = sanitizeApiKey(claudeKeyDraft);
+      setClaudeKeyDraft(key);
+      res = await testClaudeConnection(key, settings.claudeModel);
+      if (res.ok && key !== settings.claudeApiKey) {
+        await updateSettings({ claudeApiKey: key });
+      }
+    }
+
     setTestResult(res);
     setTesting(false);
-    if (res.ok && keyToTest !== settings.geminiApiKey) {
-      await updateSettings({ geminiApiKey: keyToTest });
+  };
+
+  const applyCustomPreset = (preset: 'tailscale' | 'groq' | 'openrouter') => {
+    setTestResult(null);
+    if (preset === 'tailscale') {
+      void updateSettings({
+        customBaseUrl: 'https://your-pc.your-tailnet.ts.net/v1',
+        customModel: 'qwen2.5:7b',
+        customSttBaseUrl: 'https://your-pc.your-tailnet.ts.net/v1',
+        customSttModel: 'whisper-1',
+        customAudioMode: 'transcribe_then_chat',
+      });
+    } else if (preset === 'groq') {
+      void updateSettings({
+        customBaseUrl: 'https://api.groq.com/openai/v1',
+        customModel: 'llama-3.3-70b-versatile',
+        customSttBaseUrl: 'https://api.groq.com/openai/v1',
+        customSttModel: 'whisper-large-v3-turbo',
+        customAudioMode: 'transcribe_then_chat',
+      });
+    } else {
+      void updateSettings({
+        customBaseUrl: 'https://openrouter.ai/api/v1',
+        customModel: 'openai/gpt-4o-mini',
+        customSttBaseUrl: '',
+        customAudioMode: 'transcribe_then_chat',
+      });
     }
   };
 
@@ -154,52 +243,349 @@ export function SettingsScreen() {
           <h1 className="home-title" style={{ fontSize: 21 }}>
             設定
           </h1>
-          <p className="home-subtitle">Gemini API・音声・ローカルデータ管理</p>
+          <p className="home-subtitle">AIプロバイダ・音声・ローカルデータ管理</p>
         </div>
         <span className={`mode-tag ${isLiveMode ? 'mode-tag--live' : 'mode-tag--demo'}`}>
-          ● {isLiveMode ? 'Gemini接続中' : 'デモモード'}
+          ● {providerLabel}
         </span>
       </header>
 
-      {/* AI Connection */}
-      <section className="settings-group" aria-label="Gemini API接続">
-        <h2 className="settings-group__title">AIエンジン（Gemini API）</h2>
+      {/* AI Provider Switcher */}
+      <section className="settings-group" aria-label="AIエンジン設定">
+        <h2 className="settings-group__title">AIエンジン</h2>
 
-        <div>
-          <label htmlFor="gemini-api-key-input" className="field-label">
-            Gemini APIキー
-          </label>
-          <div className="input-with-icon">
-            <input
-              id="gemini-api-key-input"
-              type={showKey ? 'text' : 'password'}
-              className="field-input"
-              placeholder="AIza..."
-              value={keyDraft}
-              onChange={(e) => setKeyDraft(e.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
+        <div className="segmented-control segmented-control--4" role="tablist" aria-label="AIプロバイダ">
+          {PROVIDER_TABS.map((tab) => (
             <button
+              key={tab.id}
+              id={`provider-tab-${tab.id}`}
               type="button"
-              className="input-with-icon__btn"
-              onClick={() => setShowKey((s) => !s)}
-              aria-label={showKey ? 'APIキーを隠す' : 'APIキーを表示'}
+              role="tab"
+              aria-selected={settings.aiProvider === tab.id}
+              className={`segmented-control__item ${
+                settings.aiProvider === tab.id ? 'segmented-control__item--active' : ''
+              }`}
+              onClick={() => {
+                setTestResult(null);
+                void updateSettings({ aiProvider: tab.id });
+              }}
+              style={{ fontSize: 11.5, padding: '7px 4px' }}
             >
-              {showKey ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+              {tab.label}
             </button>
-          </div>
-          <p className="field-helper">
-            キーはこの端末のブラウザ内（IndexedDB）のみに保存され、Google Gemini APIへ直接送信されます。空欄にして保存するとデモモードに戻ります。
-          </p>
+          ))}
         </div>
+
+        {settings.aiProvider === 'gemini' && (
+          <>
+            <div>
+              <label htmlFor="gemini-api-key-input" className="field-label">
+                Gemini APIキー
+              </label>
+              <div className="input-with-icon">
+                <input
+                  id="gemini-api-key-input"
+                  type={showKey ? 'text' : 'password'}
+                  className="field-input"
+                  placeholder="AIza..."
+                  value={geminiKeyDraft}
+                  onChange={(e) => setGeminiKeyDraft(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="input-with-icon__btn"
+                  onClick={() => setShowKey((s) => !s)}
+                  aria-label={showKey ? 'APIキーを隠す' : 'APIキーを表示'}
+                >
+                  {showKey ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+                </button>
+              </div>
+              <p className="field-helper">
+                音声ネイティブ対応のため、1回の通信で文字起こし・返答・発音矯正まで完結します。キーは端末内（IndexedDB）のみに保存されます。
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="gemini-model-select" className="field-label">
+                使用モデル
+              </label>
+              <select
+                id="gemini-model-select"
+                className="field-select"
+                value={customModelMode ? '__custom__' : settings.geminiModel}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__custom__') {
+                    setCustomModelMode(true);
+                  } else {
+                    setCustomModelMode(false);
+                    void updateSettings({ geminiModel: val });
+                  }
+                }}
+              >
+                {PRESET_GEMINI_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+                <option value="__custom__">カスタムモデルIDを入力</option>
+              </select>
+
+              {customModelMode && (
+                <input
+                  id="gemini-model-custom"
+                  type="text"
+                  className="field-input"
+                  style={{ marginTop: 8 }}
+                  placeholder="例: gemini-3.5-flash-lite"
+                  value={settings.geminiModel}
+                  onChange={(e) => void updateSettings({ geminiModel: e.target.value })}
+                />
+              )}
+            </div>
+          </>
+        )}
+
+        {settings.aiProvider === 'openai' && (
+          <>
+            <div>
+              <label htmlFor="openai-api-key-input" className="field-label">
+                OpenAI APIキー
+              </label>
+              <div className="input-with-icon">
+                <input
+                  id="openai-api-key-input"
+                  type={showKey ? 'text' : 'password'}
+                  className="field-input"
+                  placeholder="sk-..."
+                  value={openaiKeyDraft}
+                  onChange={(e) => setOpenaiKeyDraft(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="input-with-icon__btn"
+                  onClick={() => setShowKey((s) => !s)}
+                  aria-label={showKey ? 'APIキーを隠す' : 'APIキーを表示'}
+                >
+                  {showKey ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+                </button>
+              </div>
+              <p className="field-helper">
+                音声は Whisper（<code>whisper-1</code>）で文字起こしし、選択モデルで返答・添削を生成します。
+              </p>
+            </div>
+            <div>
+              <label htmlFor="openai-model-input" className="field-label">
+                モデル名
+              </label>
+              <input
+                id="openai-model-input"
+                type="text"
+                className="field-input"
+                placeholder="gpt-4o-mini"
+                value={settings.openaiModel}
+                onChange={(e) => void updateSettings({ openaiModel: e.target.value })}
+              />
+            </div>
+          </>
+        )}
+
+        {settings.aiProvider === 'openai_compatible' && (
+          <>
+            <div>
+              <span className="field-label">テンプレート入力</span>
+              <div className="chip-tabs" style={{ marginBottom: 4 }}>
+                <button
+                  id="preset-tailscale-btn"
+                  type="button"
+                  className="chip-tab"
+                  onClick={() => applyCustomPreset('tailscale')}
+                >
+                  Tailscale 自宅AI
+                </button>
+                <button
+                  type="button"
+                  className="chip-tab"
+                  onClick={() => applyCustomPreset('groq')}
+                >
+                  Groq
+                </button>
+                <button
+                  type="button"
+                  className="chip-tab"
+                  onClick={() => applyCustomPreset('openrouter')}
+                >
+                  OpenRouter
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="custom-base-url-input" className="field-label">
+                Base URL（OpenAI互換 /v1）
+              </label>
+              <input
+                id="custom-base-url-input"
+                type="url"
+                className="field-input"
+                placeholder="https://your-pc.your-tailnet.ts.net/v1"
+                value={settings.customBaseUrl}
+                onChange={(e) => void updateSettings({ customBaseUrl: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="custom-model-input" className="field-label">
+                チャットモデル名
+              </label>
+              <input
+                id="custom-model-input"
+                type="text"
+                className="field-input"
+                placeholder="例: qwen2.5:7b / llama-3.3-70b-versatile"
+                value={settings.customModel}
+                onChange={(e) => void updateSettings({ customModel: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="custom-api-key-input" className="field-label">
+                APIキー / Bearerトークン（任意）
+              </label>
+              <div className="input-with-icon">
+                <input
+                  id="custom-api-key-input"
+                  type={showKey ? 'text' : 'password'}
+                  className="field-input"
+                  placeholder="認証なしの場合は空欄でOK"
+                  value={customKeyDraft}
+                  onChange={(e) => setCustomKeyDraft(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="input-with-icon__btn"
+                  onClick={() => setShowKey((s) => !s)}
+                  aria-label={showKey ? 'APIキーを隠す' : 'APIキーを表示'}
+                >
+                  {showKey ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="custom-audio-mode-select" className="field-label">
+                音声処理方式
+              </label>
+              <select
+                id="custom-audio-mode-select"
+                className="field-select"
+                value={settings.customAudioMode}
+                onChange={(e) =>
+                  void updateSettings({ customAudioMode: e.target.value as CustomAudioMode })
+                }
+              >
+                <option value="transcribe_then_chat">Whisper文字起こし → LLM（Ollama等向け）</option>
+                <option value="native_audio">音声ネイティブ送信（対応モデル向け）</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="custom-stt-url-input" className="field-label">
+                STT Base URL（空欄なら上記Base URLを使用）
+              </label>
+              <input
+                id="custom-stt-url-input"
+                type="url"
+                className="field-input"
+                placeholder="例: https://your-pc.your-tailnet.ts.net/v1"
+                value={settings.customSttBaseUrl}
+                onChange={(e) => void updateSettings({ customSttBaseUrl: e.target.value })}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="custom-stt-model-input" className="field-label">
+                STTモデル名
+              </label>
+              <input
+                id="custom-stt-model-input"
+                type="text"
+                className="field-input"
+                placeholder="whisper-1"
+                value={settings.customSttModel}
+                onChange={(e) => void updateSettings({ customSttModel: e.target.value })}
+              />
+            </div>
+
+            <details className="settings-details">
+              <summary>Tailscaleで自宅AIに繋ぐポイント</summary>
+              <p className="field-helper" style={{ marginTop: 6 }}>
+                <code>tailscale funnel</code> は使わず <strong><code>tailscale serve</code></strong> で{' '}
+                <code>https://&lt;PC名&gt;.&lt;tailnet&gt;.ts.net</code> 化してください（平文 <code>http://</code> はブロックされます）。
+                別オリジン接続では Caddy 等で CORS と <code>Access-Control-Allow-Private-Network: true</code> を付与します。
+              </p>
+            </details>
+          </>
+        )}
+
+        {settings.aiProvider === 'claude' && (
+          <>
+            <div>
+              <label htmlFor="claude-api-key-input" className="field-label">
+                Anthropic Claude APIキー
+              </label>
+              <div className="input-with-icon">
+                <input
+                  id="claude-api-key-input"
+                  type={showKey ? 'text' : 'password'}
+                  className="field-input"
+                  placeholder="sk-ant-..."
+                  value={claudeKeyDraft}
+                  onChange={(e) => setClaudeKeyDraft(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="input-with-icon__btn"
+                  onClick={() => setShowKey((s) => !s)}
+                  aria-label={showKey ? 'APIキーを隠す' : 'APIキーを表示'}
+                >
+                  {showKey ? <EyeOffIcon size={17} /> : <EyeIcon size={17} />}
+                </button>
+              </div>
+              <p className="field-helper">
+                Claudeは音声ネイティブ非対応のため、音声を使う場合は OpenAI APIキー（Whisper用）または自宅AI・互換タブの STT Base URL を設定してください。テキスト入力はそのまま利用できます。
+              </p>
+            </div>
+            <div>
+              <label htmlFor="claude-model-input" className="field-label">
+                モデル名
+              </label>
+              <input
+                id="claude-model-input"
+                type="text"
+                className="field-input"
+                placeholder="claude-sonnet-4-20250514"
+                value={settings.claudeModel}
+                onChange={(e) => void updateSettings({ claudeModel: e.target.value })}
+              />
+            </div>
+          </>
+        )}
 
         <div className="review-btn-pair">
           <button
             id="save-api-key-btn"
             type="button"
             className="btn-primary"
-            onClick={() => void handleSaveKey()}
+            onClick={() => void handleSaveCurrentProvider()}
           >
             保存する
           </button>
@@ -207,7 +593,7 @@ export function SettingsScreen() {
             id="test-api-key-btn"
             type="button"
             className="btn-secondary"
-            disabled={testing || !keyDraft.trim()}
+            disabled={testing}
             onClick={() => void handleTestConnection()}
           >
             {testing ? '確認中...' : '接続テスト'}
@@ -227,45 +613,6 @@ export function SettingsScreen() {
             {testResult.message}
           </div>
         )}
-
-        <div>
-          <label htmlFor="gemini-model-select" className="field-label">
-            使用モデル
-          </label>
-          <select
-            id="gemini-model-select"
-            className="field-select"
-            value={customModelMode ? '__custom__' : settings.geminiModel}
-            onChange={(e) => {
-              const val = e.target.value;
-              if (val === '__custom__') {
-                setCustomModelMode(true);
-              } else {
-                setCustomModelMode(false);
-                void updateSettings({ geminiModel: val });
-              }
-            }}
-          >
-            {PRESET_MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-            <option value="__custom__">カスタムモデルIDを入力</option>
-          </select>
-
-          {customModelMode && (
-            <input
-              id="gemini-model-custom"
-              type="text"
-              className="field-input"
-              style={{ marginTop: 8 }}
-              placeholder="例: gemini-3.5-flash-lite"
-              value={settings.geminiModel}
-              onChange={(e) => void updateSettings({ geminiModel: e.target.value })}
-            />
-          )}
-        </div>
       </section>
 
       {/* Local Data Backup / Restore */}
@@ -308,7 +655,7 @@ export function SettingsScreen() {
         </div>
 
         <p className="field-helper" style={{ marginTop: 0 }}>
-          ※Gemini APIキーは安全のためバックアップファイルには含まれません。復元後も現在のAPIキーは維持されます。
+          ※すべてのAPIキー（Gemini・OpenAI・互換・Claude）は安全のためバックアップファイルには含まれません。復元後も端末内のAPIキーは維持されます。
         </p>
 
         {backupFeedback && (
@@ -431,7 +778,7 @@ export function SettingsScreen() {
       <section className="settings-group" aria-label="設計情報">
         <h2 className="settings-group__title">アプリについて</h2>
         <p className="field-helper" style={{ marginTop: 0 }}>
-          KoeTalkはPorts &amp; Adapters設計（<code>src/core/</code>・<code>src/ports/</code>）で構築されているため、会話ロジック・Gemini連携・フレーズ帳ロジックをそのままReact Native (Expo)アプリへ再利用できます。
+          KoeTalkはPorts &amp; Adapters設計（<code>src/core/</code>・<code>src/ports/</code>）で構築されているため、会話ロジック・マルチAI連携・FSRSフレーズ帳ロジックをそのままReact Native (Expo)アプリへ再利用できます。
         </p>
       </section>
     </main>

@@ -46,15 +46,20 @@ const sampleSession: SessionRecord = {
 };
 
 describe('Local JSON backup & restore', () => {
-  it('excludes geminiApiKey completely from serialized backup JSON', () => {
-    const secretKey = 'AIzaSECRET_DO_NOT_EXPORT_12345';
+  it('excludes all API keys completely from serialized backup JSON', () => {
+    const secrets = {
+      geminiApiKey: 'AIzaSECRET_GEMINI_12345',
+      openaiApiKey: 'sk-SECRET_OPENAI_12345',
+      customApiKey: 'tok-SECRET_CUSTOM_12345',
+      claudeApiKey: 'sk-ant-SECRET_CLAUDE_12345',
+    };
     const json = serializeBackup(
       {
         phrases: [samplePhrase],
         sessions: [sampleSession],
         settings: {
           ...DEFAULT_SETTINGS,
-          geminiApiKey: secretKey,
+          ...secrets,
           speechRate: 0.9,
           showSubtitles: false,
         },
@@ -62,8 +67,10 @@ describe('Local JSON backup & restore', () => {
       new Date('2026-12-26T10:00:00.000Z')
     );
 
-    expect(json).not.toContain(secretKey);
-    expect(json).not.toContain('geminiApiKey');
+    for (const [key, val] of Object.entries(secrets)) {
+      expect(json).not.toContain(val);
+      expect(json).not.toContain(key);
+    }
 
     const parsed = parseBackupJson(json);
     expect(parsed.ok).toBe(true);
@@ -76,9 +83,12 @@ describe('Local JSON backup & restore', () => {
     expect(parsed.data.preferences.speechRate).toBe(0.9);
     expect(parsed.data.preferences.showSubtitles).toBe(false);
     expect('geminiApiKey' in parsed.data.preferences).toBe(false);
+    expect('openaiApiKey' in parsed.data.preferences).toBe(false);
+    expect('customApiKey' in parsed.data.preferences).toBe(false);
+    expect('claudeApiKey' in parsed.data.preferences).toBe(false);
   });
 
-  it('ignores injected geminiApiKey and rejects malformed or wrong-schema payloads', () => {
+  it('ignores injected API keys and rejects malformed or wrong-schema payloads', () => {
     const withInjectedKey = JSON.stringify({
       schema: 'koetalk-backup',
       version: 1,
@@ -87,6 +97,9 @@ describe('Local JSON backup & restore', () => {
       sessions: [],
       preferences: {
         geminiApiKey: 'AIzaEVIL_KEY',
+        openaiApiKey: 'sk-EVIL',
+        customApiKey: 'tok-EVIL',
+        claudeApiKey: 'sk-ant-EVIL',
         geminiModel: 'gemini-3.8-flash',
         speechRate: 1.0,
       },
@@ -96,6 +109,9 @@ describe('Local JSON backup & restore', () => {
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect('geminiApiKey' in parsed.data.preferences).toBe(false);
+      expect('openaiApiKey' in parsed.data.preferences).toBe(false);
+      expect('customApiKey' in parsed.data.preferences).toBe(false);
+      expect('claudeApiKey' in parsed.data.preferences).toBe(false);
       expect(parsed.data.preferences.geminiModel).toBe('gemini-3.8-flash');
     }
 

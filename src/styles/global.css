@@ -2367,3 +2367,19 @@ p {
   line-height: 1.45;
 }
 
+.settings-details {
+  background: var(--bg-canvas);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.settings-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+

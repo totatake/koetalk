@@ -1,10 +1,13 @@
+import {
+  normalizePronunciationEvalResponse,
+  normalizeReviewResponse,
+  normalizeTurnResponse,
+} from '../ai/responseNormalizer';
 import type {
   ConversationMode,
   GeminiTurnResponse,
   PhraseItem,
   PronunciationEvalResponse,
-  PronunciationFeedback,
-  PronunciationIssue,
   ReviewEvalResponse,
   Scenario,
   TurnInput,
@@ -47,7 +50,7 @@ export type EvaluatePronunciationParams = {
 };
 
 export interface AiConversationClient {
-  readonly kind: 'gemini' | 'demo';
+  readonly kind: 'gemini' | 'openai' | 'openai_compatible' | 'claude' | 'local' | 'demo';
   sendTurn(params: SendTurnParams): Promise<GeminiTurnResponse>;
   evaluateReview(params: EvaluateReviewParams): Promise<ReviewEvalResponse>;
   evaluatePronunciation(params: EvaluatePronunciationParams): Promise<PronunciationEvalResponse>;
@@ -80,52 +83,6 @@ export function sanitizeApiKey(raw: string): string {
 }
 
 const PRINTABLE_ASCII_KEY_REGEX = /^[\x21-\x7E]+$/;
-
-function normalizePronunciationFeedback(raw: unknown): PronunciationFeedback | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const obj = raw as Record<string, unknown>;
-  const rawScore = typeof obj.score === 'number' && Number.isFinite(obj.score) ? obj.score : null;
-  if (rawScore === null) return null;
-
-  const score = Math.min(100, Math.max(0, Math.round(rawScore)));
-  const clarityLabel: PronunciationFeedback['clarityLabel'] =
-    obj.clarityLabel === 'excellent' ||
-    obj.clarityLabel === 'good' ||
-    obj.clarityLabel === 'needs_work'
-      ? obj.clarityLabel
-      : score >= 85
-        ? 'excellent'
-        : score >= 65
-          ? 'good'
-          : 'needs_work';
-
-  const summaryJa =
-    typeof obj.summaryJa === 'string' && obj.summaryJa.trim()
-      ? obj.summaryJa.trim()
-      : score >= 85
-        ? 'とてもクリアで聞き取りやすい発音です！'
-        : score >= 65
-          ? 'しっかり意味が伝わる発音です。ポイントを意識するとさらに自然になります。'
-          : 'お手本をゆっくり聞きながら、意識する音を1つずつ試してみましょう。';
-
-  const rawIssues = Array.isArray(obj.issues) ? obj.issues : [];
-  const issues: PronunciationIssue[] = rawIssues
-    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
-    .map((item) => ({
-      word: typeof item.word === 'string' ? item.word.trim() : '',
-      heardAs: typeof item.heardAs === 'string' ? item.heardAs.trim() : '',
-      tipJa: typeof item.tipJa === 'string' ? item.tipJa.trim() : '',
-    }))
-    .filter((item) => item.word.length > 0 && item.tipJa.length > 0)
-    .slice(0, 3);
-
-  return {
-    score,
-    clarityLabel,
-    summaryJa,
-    issues,
-  };
-}
 
 export class GeminiApiError extends Error {
   readonly status?: number;
@@ -211,7 +168,7 @@ export class GeminiClient implements AiConversationClient {
       GEMINI_TURN_RESPONSE_SCHEMA
     );
 
-    return this.normalizeTurnResponse(parsed, params.scenario, params.input.type);
+    return normalizeTurnResponse(parsed, params.scenario, params.input.type);
   }
 
   async evaluateReview(params: EvaluateReviewParams): Promise<ReviewEvalResponse> {
@@ -229,24 +186,7 @@ export class GeminiClient implements AiConversationClient {
       REVIEW_EVAL_RESPONSE_SCHEMA
     );
 
-    return {
-      passed: Boolean(parsed.passed),
-      userTranscript: typeof parsed.userTranscript === 'string' ? parsed.userTranscript : '',
-      feedbackJa:
-        typeof parsed.feedbackJa === 'string' && parsed.feedbackJa.trim()
-          ? parsed.feedbackJa
-          : parsed.passed
-            ? 'しっかり意図が伝わっています！'
-            : 'おしいです！もう一度ゆっくり声に出してみましょう。',
-      naturalExample:
-        typeof parsed.naturalExample === 'string' && parsed.naturalExample.trim()
-          ? parsed.naturalExample
-          : params.phrase.english,
-      pronunciationFeedback:
-        params.input.type === 'audio'
-          ? normalizePronunciationFeedback(parsed.pronunciationFeedback)
-          : null,
-    };
+    return normalizeReviewResponse(parsed, params.phrase, params.input.type);
   }
 
   async evaluatePronunciation(
@@ -269,17 +209,7 @@ export class GeminiClient implements AiConversationClient {
       PRONUNCIATION_EVAL_RESPONSE_SCHEMA
     );
 
-    const normalized = normalizePronunciationFeedback(parsed.pronunciationFeedback) ?? {
-      score: 75,
-      clarityLabel: 'good' as const,
-      summaryJa: 'しっかり声に出せました！お手本と聞き比べてリズムを真似してみましょう。',
-      issues: [],
-    };
-
-    return {
-      userTranscript: typeof parsed.userTranscript === 'string' ? parsed.userTranscript : '',
-      pronunciationFeedback: normalized,
-    };
+    return normalizePronunciationEvalResponse(parsed);
   }
 
   private buildInputParts(
@@ -443,46 +373,6 @@ export class GeminiClient implements AiConversationClient {
     } catch {
       throw new GeminiApiError('AIの応答形式の読み取りに失敗しました。もう一度お試しください。');
     }
-  }
-
-  private normalizeTurnResponse(
-    raw: Partial<GeminiTurnResponse>,
-    scenario: Scenario,
-    inputType: TurnInput['type']
-  ): GeminiTurnResponse {
-    const mode = raw.mode === 'coach' ? 'coach' : 'roleplay';
-    const detectedLanguage =
-      raw.detectedLanguage === 'ja' || raw.detectedLanguage === 'mixed' ? raw.detectedLanguage : 'en';
-
-    const suggestions = Array.isArray(raw.suggestedResponses)
-      ? raw.suggestedResponses
-          .filter(
-            (item): item is { english: string; japanese: string } =>
-              Boolean(item) && typeof item.english === 'string' && typeof item.japanese === 'string'
-          )
-          .slice(0, 3)
-      : [];
-
-    return {
-      mode,
-      detectedLanguage,
-      userTranscript: typeof raw.userTranscript === 'string' ? raw.userTranscript : '',
-      aiMessage:
-        typeof raw.aiMessage === 'string' && raw.aiMessage.trim()
-          ? raw.aiMessage
-          : 'Could you say that one more time?',
-      japaneseTranslation:
-        typeof raw.japaneseTranslation === 'string' ? raw.japaneseTranslation : '',
-      suggestedResponses: suggestions.length > 0 ? suggestions : scenario.initialHints.slice(0, 3),
-      coachAdvice: raw.coachAdvice ?? null,
-      grammarFeedback: raw.grammarFeedback ?? null,
-      pronunciationFeedback:
-        inputType === 'audio' && mode === 'roleplay'
-          ? normalizePronunciationFeedback(raw.pronunciationFeedback)
-          : null,
-      extractedPhrase: raw.extractedPhrase ?? null,
-      coachRepeatPassed: Boolean(raw.coachRepeatPassed),
-    };
   }
 }
 

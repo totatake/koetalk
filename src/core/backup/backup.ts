@@ -8,7 +8,14 @@ import type {
   SessionRecord,
 } from '../types';
 
-export type BackupPreferences = Omit<AppSettings, 'geminiApiKey'>;
+export const SECRET_SETTING_KEYS = [
+  'geminiApiKey',
+  'openaiApiKey',
+  'customApiKey',
+  'claudeApiKey',
+] as const;
+
+export type BackupPreferences = Omit<AppSettings, (typeof SECRET_SETTING_KEYS)[number]>;
 
 export type KoeTalkBackupV1 = {
   schema: 'koetalk-backup';
@@ -22,6 +29,12 @@ export type KoeTalkBackupV1 = {
 const VALID_CATEGORIES = new Set<ScenarioCategory>(['daily', 'travel', 'business', 'freetalk']);
 const VALID_LEVELS = new Set<DifficultyLevel>(['beginner', 'intermediate', 'advanced']);
 const VALID_SOURCES = new Set<PhraseItem['source']>(['coach', 'feedback', 'manual']);
+const VALID_PROVIDERS = new Set<AppSettings['aiProvider']>([
+  'gemini',
+  'openai',
+  'openai_compatible',
+  'claude',
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -47,12 +60,34 @@ function pickPreferences(raw: unknown): BackupPreferences {
   const src = isRecord(raw) ? raw : {};
   const speechRate = asFiniteNumber(src.speechRate, 0.95);
   const clampedRate = Math.min(1.5, Math.max(0.6, speechRate));
+  const aiProvider =
+    typeof src.aiProvider === 'string' &&
+    VALID_PROVIDERS.has(src.aiProvider as AppSettings['aiProvider'])
+      ? (src.aiProvider as AppSettings['aiProvider'])
+      : 'gemini';
 
   return {
+    aiProvider,
     geminiModel:
       typeof src.geminiModel === 'string' && src.geminiModel.trim()
         ? src.geminiModel.trim()
         : 'gemini-3.5-flash-lite',
+    openaiModel:
+      typeof src.openaiModel === 'string' && src.openaiModel.trim()
+        ? src.openaiModel.trim()
+        : 'gpt-4o-mini',
+    customBaseUrl: typeof src.customBaseUrl === 'string' ? src.customBaseUrl.trim() : '',
+    customModel: typeof src.customModel === 'string' ? src.customModel.trim() : '',
+    customAudioMode: src.customAudioMode === 'native_audio' ? 'native_audio' : 'transcribe_then_chat',
+    customSttBaseUrl: typeof src.customSttBaseUrl === 'string' ? src.customSttBaseUrl.trim() : '',
+    customSttModel:
+      typeof src.customSttModel === 'string' && src.customSttModel.trim()
+        ? src.customSttModel.trim()
+        : 'whisper-1',
+    claudeModel:
+      typeof src.claudeModel === 'string' && src.claudeModel.trim()
+        ? src.claudeModel.trim()
+        : 'claude-sonnet-4-20250514',
     speechRate: clampedRate,
     showSubtitles: typeof src.showSubtitles === 'boolean' ? src.showSubtitles : true,
     showJapaneseTranslation:
@@ -197,8 +232,17 @@ export function createBackupPayload(
   },
   now = new Date()
 ): KoeTalkBackupV1 {
-  const { geminiApiKey: _omitApiKey, ...safePreferences } = data.settings;
-  void _omitApiKey;
+  const {
+    geminiApiKey: _omitGemini,
+    openaiApiKey: _omitOpenAi,
+    customApiKey: _omitCustom,
+    claudeApiKey: _omitClaude,
+    ...safePreferences
+  } = data.settings;
+  void _omitGemini;
+  void _omitOpenAi;
+  void _omitCustom;
+  void _omitClaude;
 
   return {
     schema: 'koetalk-backup',
@@ -207,7 +251,15 @@ export function createBackupPayload(
     phrases: data.phrases,
     sessions: data.sessions,
     preferences: {
+      aiProvider: safePreferences.aiProvider,
       geminiModel: safePreferences.geminiModel,
+      openaiModel: safePreferences.openaiModel,
+      customBaseUrl: safePreferences.customBaseUrl,
+      customModel: safePreferences.customModel,
+      customAudioMode: safePreferences.customAudioMode,
+      customSttBaseUrl: safePreferences.customSttBaseUrl,
+      customSttModel: safePreferences.customSttModel,
+      claudeModel: safePreferences.claudeModel,
       speechRate: safePreferences.speechRate,
       showSubtitles: safePreferences.showSubtitles,
       showJapaneseTranslation: safePreferences.showJapaneseTranslation,

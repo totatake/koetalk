@@ -42,7 +42,7 @@ export function HomeScreen({
   onStartReview,
   onOpenSettings,
 }: HomeScreenProps) {
-  const { phrases, settings, isLiveMode, seedSamplePhrases, updateSettings, player } = useApp();
+  const { phrases, settings, isLiveMode, providerLabel, seedSamplePhrases, updateSettings, player } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<ScenarioCategory | 'all'>('daily');
   const [selectedLevel, setSelectedLevel] = useState<DifficultyLevel | 'all'>('all');
   const [reminderOpen, setReminderOpen] = useState(false);
@@ -123,7 +123,7 @@ export function HomeScreen({
           title="AI接続設定を開く"
         >
           <span aria-hidden="true">●</span>
-          {isLiveMode ? 'Gemini接続中' : 'デモモード'}
+          {providerLabel}
         </button>
       </header>
 

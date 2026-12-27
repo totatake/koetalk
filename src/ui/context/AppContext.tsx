@@ -3,6 +3,11 @@ import { IndexedDbStorage } from '../../adapters/web/IndexedDbStorage';
 import { WebPlayer } from '../../adapters/web/WebPlayer';
 import { WebRecorder } from '../../adapters/web/WebRecorder';
 import {
+  createAiClient,
+  getProviderBadgeLabel,
+  isProviderConfigured,
+} from '../../core/ai/clientFactory';
+import {
   mergeRestoredPhrases,
   mergeRestoredSessions,
   serializeBackup,
@@ -10,10 +15,8 @@ import {
 } from '../../core/backup/backup';
 import {
   DEFAULT_GEMINI_BASE_URL,
-  GeminiClient,
   type AiConversationClient,
 } from '../../core/gemini/client';
-import { DemoConversationClient } from '../../core/gemini/demoClient';
 import { recordReviewOutcome, upsertPhrase } from '../../core/phrasebook/phrasebook';
 import { createSampleStarterPhrases } from '../../core/scenarios/scenarios';
 import {
@@ -85,18 +88,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [adapters]);
 
-  const isLiveMode = settings.geminiApiKey.trim().length > 0;
+  const isLiveMode = isProviderConfigured(settings);
+  const providerLabel = getProviderBadgeLabel(settings);
 
   const getAiClient = useCallback((): AiConversationClient => {
-    const key = settingsRef.current.geminiApiKey.trim();
-    if (key.length > 0) {
-      return new GeminiClient({
-        apiKey: key,
-        model: settingsRef.current.geminiModel,
-        apiBaseUrls: GEMINI_API_BASE_URLS,
-      });
-    }
-    return new DemoConversationClient();
+    return createAiClient(settingsRef.current, { geminiBaseUrls: GEMINI_API_BASE_URLS });
   }, []);
 
   const addOrUpdatePhrase = useCallback(
@@ -196,11 +192,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await adapters.storage.saveSession(session);
       }
 
-      // Preserve the current device's geminiApiKey while restoring non-secret preferences.
+      // Preserve all device-local API keys while restoring non-secret preferences.
       const mergedSettings: AppSettings = {
         ...settingsRef.current,
         ...backup.preferences,
         geminiApiKey: settingsRef.current.geminiApiKey,
+        openaiApiKey: settingsRef.current.openaiApiKey,
+        customApiKey: settingsRef.current.customApiKey,
+        claudeApiKey: settingsRef.current.claudeApiKey,
       };
       await adapters.storage.saveSettings(mergedSettings);
 
@@ -242,6 +241,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sessions,
       settings,
       isLiveMode,
+      providerLabel,
       recorder: adapters.recorder,
       player: adapters.player,
       getAiClient,
@@ -262,6 +262,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       sessions,
       settings,
       isLiveMode,
+      providerLabel,
       adapters,
       getAiClient,
       addOrUpdatePhrase,

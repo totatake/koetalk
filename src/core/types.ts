@@ -164,9 +164,24 @@ export type SessionRecord = {
   savedPhraseCount: number;
 };
 
+export type AiProviderId = 'gemini' | 'openai' | 'openai_compatible' | 'claude';
+
+export type CustomAudioMode = 'transcribe_then_chat' | 'native_audio';
+
 export type AppSettings = {
+  aiProvider: AiProviderId;
   geminiApiKey: string;
   geminiModel: string;
+  openaiApiKey: string;
+  openaiModel: string;
+  customBaseUrl: string;
+  customApiKey: string;
+  customModel: string;
+  customAudioMode: CustomAudioMode;
+  customSttBaseUrl: string;
+  customSttModel: string;
+  claudeApiKey: string;
+  claudeModel: string;
   speechRate: number;
   showSubtitles: boolean;
   showJapaneseTranslation: boolean;
@@ -176,8 +191,19 @@ export type AppSettings = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  aiProvider: 'gemini',
   geminiApiKey: '',
   geminiModel: 'gemini-3.5-flash-lite',
+  openaiApiKey: '',
+  openaiModel: 'gpt-4o-mini',
+  customBaseUrl: '',
+  customApiKey: '',
+  customModel: '',
+  customAudioMode: 'transcribe_then_chat',
+  customSttBaseUrl: '',
+  customSttModel: 'whisper-1',
+  claudeApiKey: '',
+  claudeModel: 'claude-sonnet-4-20250514',
   speechRate: 0.95,
   showSubtitles: true,
   showJapaneseTranslation: true,

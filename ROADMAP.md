@@ -40,7 +40,7 @@ IndexedDB に蓄積された `SessionRecord`・`PhraseItem`・`PronunciationIssu
 
 ---
 
-## Phase 2：Gemini 以外の API キー・マルチプロバイダ対応（自宅 AI 接続含む）
+## Phase 2：Gemini 以外の API キー・マルチプロバイダ対応（自宅 AI 接続含む）（実装済み）
 
 既存の `AiConversationClient` インターフェースを活かし、設定画面からプロバイダを切り替えられるようにします。
 
