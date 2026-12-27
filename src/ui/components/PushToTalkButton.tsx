@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { AudioRecorder, RecordedAudio } from '../../ports/AudioRecorder';
+import type { SpeechRecognizer } from '../../ports/SpeechRecognizer';
 import { HelpCircleIcon, KeyboardIcon, MicIcon, SendIcon, XIcon } from './Icons';
 
 type PushToTalkButtonProps = {
   recorder: AudioRecorder;
+  speechRecognizer?: SpeechRecognizer;
+  preferSpeechRecognition?: boolean;
   inputMode: 'hold' | 'toggle';
   disabled?: boolean;
   allowTextInput?: boolean;
@@ -19,6 +22,8 @@ type PushToTalkButtonProps = {
 
 export function PushToTalkButton({
   recorder,
+  speechRecognizer,
+  preferSpeechRecognition = false,
   inputMode,
   disabled = false,
   allowTextInput = true,
@@ -47,7 +52,10 @@ export function PushToTalkButton({
   const recordingRef = useRef(false);
   const holdLockActiveRef = useRef(false);
   const activePointerRef = useRef<number | null>(null);
+  const sttStartedAtRef = useRef(0);
+  const usingSttRef = useRef(false);
 
+  const useStt = Boolean(preferSpeechRecognition && speechRecognizer?.isSupported());
   const showMicButton = !(textOpen && allowTextInput && Boolean(onTextSubmit));
 
   useEffect(() => {
@@ -89,17 +97,62 @@ export function PushToTalkButton({
         document.body.classList.remove('is-ptt-holding');
       }
       clearTimer();
-      if (recorder.isRecording()) {
+      if (usingSttRef.current) {
+        speechRecognizer?.cancel();
+        usingSttRef.current = false;
+      } else if (recorder.isRecording()) {
         void recorder.cancel();
       }
     };
-  }, [clearTimer, recorder]);
+  }, [clearTimer, recorder, speechRecognizer]);
 
   const startRecording = useCallback(async () => {
     if (disabled || recordingRef.current || startingRef.current) return;
     startingRef.current = true;
     releaseRequestedRef.current = false;
     onBeforeRecord?.();
+
+    if (useStt && speechRecognizer) {
+      usingSttRef.current = true;
+      sttStartedAtRef.current = Date.now();
+      setRecording(true);
+      setElapsedSec(0);
+      clearTimer();
+      const started = sttStartedAtRef.current;
+      timerRef.current = window.setInterval(() => {
+        setElapsedSec((Date.now() - started) / 1000);
+        setLevel(0.35 + ((Date.now() - started) % 600) / 1200);
+      }, 100);
+      startingRef.current = false;
+
+      try {
+        const transcript = await speechRecognizer.start('en-US');
+        if (unmountedRef.current || !usingSttRef.current) return;
+        const durationMs = Date.now() - sttStartedAtRef.current;
+        usingSttRef.current = false;
+        clearTimer();
+        setRecording(false);
+        setLevel(0);
+        endHoldLock();
+        await onRecorded({
+          base64: '',
+          mimeType: 'audio/webm',
+          durationMs,
+          transcript,
+        });
+      } catch (err) {
+        usingSttRef.current = false;
+        clearTimer();
+        setRecording(false);
+        setLevel(0);
+        endHoldLock();
+        if (!unmountedRef.current) {
+          onError?.(err instanceof Error ? err.message : '音声認識を開始できませんでした。');
+        }
+      }
+      return;
+    }
+
     try {
       await recorder.start((nextLevel) => setLevel(nextLevel));
       if (unmountedRef.current) {
@@ -139,9 +192,24 @@ export function PushToTalkButton({
     } finally {
       startingRef.current = false;
     }
-  }, [clearTimer, disabled, endHoldLock, inputMode, onBeforeRecord, onError, recorder]);
+  }, [
+    clearTimer,
+    disabled,
+    endHoldLock,
+    inputMode,
+    onBeforeRecord,
+    onError,
+    onRecorded,
+    recorder,
+    speechRecognizer,
+    useStt,
+  ]);
 
   const stopAndSend = useCallback(async () => {
+    if (usingSttRef.current && speechRecognizer) {
+      speechRecognizer.stop();
+      return;
+    }
     if (!recorder.isRecording() && !recordingRef.current) return;
     clearTimer();
     setRecording(false);
@@ -152,7 +220,7 @@ export function PushToTalkButton({
     } catch (err) {
       onError?.(err instanceof Error ? err.message : '録音を処理できませんでした。');
     }
-  }, [clearTimer, onError, onRecorded, recorder]);
+  }, [clearTimer, onError, onRecorded, recorder, speechRecognizer]);
 
   const cancelRecording = useCallback(async () => {
     releaseRequestedRef.current = false;
@@ -160,8 +228,13 @@ export function PushToTalkButton({
     clearTimer();
     setRecording(false);
     setLevel(0);
+    if (usingSttRef.current && speechRecognizer) {
+      usingSttRef.current = false;
+      speechRecognizer.cancel();
+      return;
+    }
     await recorder.cancel();
-  }, [clearTimer, endHoldLock, recorder]);
+  }, [clearTimer, endHoldLock, recorder, speechRecognizer]);
 
   // Global selection & blur guards while holding the mic button.
   useEffect(() => {
@@ -176,7 +249,7 @@ export function PushToTalkButton({
       endHoldLock();
       if (startingRef.current) {
         releaseRequestedRef.current = true;
-      } else if (recordingRef.current || recorder.isRecording()) {
+      } else if (usingSttRef.current || recordingRef.current || recorder.isRecording()) {
         void stopAndSend();
       }
     };

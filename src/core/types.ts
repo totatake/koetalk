@@ -100,7 +100,7 @@ export type ReviewEvalResponse = {
 };
 
 export type TurnInput =
-  | { type: 'audio'; base64: string; mimeType: string; durationMs: number }
+  | { type: 'audio'; base64: string; mimeType: string; durationMs: number; transcript?: string }
   | { type: 'text'; text: string };
 
 export type ChatMessage = {
@@ -164,7 +164,7 @@ export type SessionRecord = {
   savedPhraseCount: number;
 };
 
-export type AiProviderId = 'gemini' | 'openai' | 'openai_compatible' | 'claude';
+export type AiProviderId = 'gemini' | 'openai' | 'openai_compatible' | 'claude' | 'local';
 
 export type CustomAudioMode = 'transcribe_then_chat' | 'native_audio';
 

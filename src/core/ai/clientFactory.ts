@@ -1,7 +1,9 @@
+import type { LocalAiRuntime } from '../../ports/LocalAi';
 import { GeminiClient, type AiConversationClient } from '../gemini/client';
 import { DemoConversationClient } from '../gemini/demoClient';
 import type { AppSettings } from '../types';
 import { ClaudeClient } from './claudeClient';
+import { LocalAiClient } from './localAiClient';
 import { DEFAULT_OPENAI_BASE_URL, OpenAiCompatibleClient } from './openAiClient';
 
 export function isProviderConfigured(settings: AppSettings): boolean {
@@ -14,6 +16,8 @@ export function isProviderConfigured(settings: AppSettings): boolean {
       return settings.customBaseUrl.trim().length > 0 && settings.customModel.trim().length > 0;
     case 'claude':
       return settings.claudeApiKey.trim().length > 0;
+    case 'local':
+      return true;
   }
 }
 
@@ -28,12 +32,14 @@ export function getProviderBadgeLabel(settings: AppSettings): string {
       return /ts\.net/i.test(settings.customBaseUrl) ? '自宅AI接続中' : '互換API接続中';
     case 'claude':
       return 'Claude接続中';
+    case 'local':
+      return '端末内蔵AI';
   }
 }
 
 export function createAiClient(
   settings: AppSettings,
-  options?: { geminiBaseUrls?: string[] }
+  options?: { geminiBaseUrls?: string[]; localAiRuntime?: LocalAiRuntime }
 ): AiConversationClient {
   if (!isProviderConfigured(settings)) {
     return new DemoConversationClient();
@@ -84,5 +90,8 @@ export function createAiClient(
         sttModel: hasCustomStt ? settings.customSttModel : 'whisper-1',
       });
     }
+
+    case 'local':
+      return new LocalAiClient({ runtime: options?.localAiRuntime });
   }
 }

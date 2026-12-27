@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { requestDriveAccessToken } from '../../adapters/web/GoogleIdentityAuth';
 import { IndexedDbStorage } from '../../adapters/web/IndexedDbStorage';
+import { WebLocalAiRuntime } from '../../adapters/web/WebLocalAiRuntime';
 import { WebPlayer } from '../../adapters/web/WebPlayer';
 import { WebRecorder } from '../../adapters/web/WebRecorder';
+import { WebSpeechRecognizer } from '../../adapters/web/WebSpeechRecognizer';
 import {
   createAiClient,
   getProviderBadgeLabel,
@@ -40,6 +42,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     recorder: new WebRecorder(),
     player: new WebPlayer(),
     storage: new IndexedDbStorage(),
+    localAiRuntime: new WebLocalAiRuntime(),
+    speechRecognizer: new WebSpeechRecognizer(),
   }));
 
   const [isReady, setIsReady] = useState(false);
@@ -95,8 +99,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const providerLabel = getProviderBadgeLabel(settings);
 
   const getAiClient = useCallback((): AiConversationClient => {
-    return createAiClient(settingsRef.current, { geminiBaseUrls: GEMINI_API_BASE_URLS });
-  }, []);
+    return createAiClient(settingsRef.current, {
+      geminiBaseUrls: GEMINI_API_BASE_URLS,
+      localAiRuntime: adapters.localAiRuntime,
+    });
+  }, [adapters]);
 
   const addOrUpdatePhrase = useCallback(
     async (phrase: PhraseItem) => {
@@ -302,6 +309,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       providerLabel,
       recorder: adapters.recorder,
       player: adapters.player,
+      localAiRuntime: adapters.localAiRuntime,
+      speechRecognizer: adapters.speechRecognizer,
       getAiClient,
       addOrUpdatePhrase,
       recordPhraseReview,

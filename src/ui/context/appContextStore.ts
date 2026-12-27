@@ -4,6 +4,8 @@ import type { AiConversationClient } from '../../core/gemini/client';
 import type { AppSettings, PhraseItem, ReviewRating, SessionRecord } from '../../core/types';
 import type { AudioPlayer } from '../../ports/AudioPlayer';
 import type { AudioRecorder } from '../../ports/AudioRecorder';
+import type { LocalAiRuntime } from '../../ports/LocalAi';
+import type { SpeechRecognizer } from '../../ports/SpeechRecognizer';
 
 export type AppContextValue = {
   isReady: boolean;
@@ -14,6 +16,8 @@ export type AppContextValue = {
   providerLabel: string;
   recorder: AudioRecorder;
   player: AudioPlayer;
+  localAiRuntime: LocalAiRuntime;
+  speechRecognizer: SpeechRecognizer;
   getAiClient: () => AiConversationClient;
   addOrUpdatePhrase: (phrase: PhraseItem) => Promise<{ saved: PhraseItem; isNew: boolean }>;
   recordPhraseReview: (

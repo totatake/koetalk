@@ -25,8 +25,16 @@ const RATING_OPTIONS: Array<{ rating: ReviewRating; label: string; tone: string 
 ];
 
 export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
-  const { phrases, player, recorder, settings, getAiClient, recordPhraseReview, updateSettings } =
-    useApp();
+  const {
+    phrases,
+    player,
+    recorder,
+    speechRecognizer,
+    settings,
+    getAiClient,
+    recordPhraseReview,
+    updateSettings,
+  } = useApp();
 
   // Freeze timestamp & queue on mount so FSRS updates don't reshuffle mid-session.
   const [mountNow] = useState(() => Date.now());
@@ -53,7 +61,11 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
     if (!currentPhrase || evaluating) return;
     setError(null);
     setEvaluating(true);
-    setLastAudio(input.type === 'audio' ? { base64: input.base64, mimeType: input.mimeType } : null);
+    setLastAudio(
+      input.type === 'audio' && input.base64
+        ? { base64: input.base64, mimeType: input.mimeType }
+        : null
+    );
 
     try {
       const res = await getAiClient().evaluateReview({ phrase: currentPhrase, input });
@@ -432,6 +444,8 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
           <div className="warmup-bottom">
             <PushToTalkButton
               recorder={recorder}
+              speechRecognizer={speechRecognizer}
+              preferSpeechRecognition={settings.aiProvider === 'local'}
               inputMode={settings.pttInputMode}
               disabled={evaluating}
               textPlaceholder="英語で回答を入力して判定..."
@@ -445,6 +459,7 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                   base64: audio.base64,
                   mimeType: audio.mimeType,
                   durationMs: audio.durationMs,
+                  transcript: audio.transcript,
                 })
               }
               onTextSubmit={(text) => handleEvaluate({ type: 'text', text })}

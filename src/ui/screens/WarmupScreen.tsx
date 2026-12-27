@@ -13,7 +13,7 @@ type WarmupScreenProps = {
 };
 
 export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps) {
-  const { player, recorder, settings, getAiClient, updateSettings } = useApp();
+  const { player, recorder, speechRecognizer, settings, getAiClient, updateSettings } = useApp();
   const [index, setIndex] = useState(0);
   const [practicedIds, setPracticedIds] = useState<string[]>([]);
   const [evaluating, setEvaluating] = useState(false);
@@ -35,7 +35,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
   const handleRecorded = async (audio: RecordedAudio) => {
     setRecError(null);
     setEvaluating(true);
-    setLastAudio({ base64: audio.base64, mimeType: audio.mimeType });
+    setLastAudio(audio.base64 ? { base64: audio.base64, mimeType: audio.mimeType } : null);
     setEvalResult(null);
 
     try {
@@ -47,6 +47,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
           base64: audio.base64,
           mimeType: audio.mimeType,
           durationMs: audio.durationMs,
+          transcript: audio.transcript,
         },
       });
       setEvalResult(res);
@@ -211,6 +212,8 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
         <div className="warmup-bottom">
           <PushToTalkButton
             recorder={recorder}
+            speechRecognizer={speechRecognizer}
+            preferSpeechRecognition={settings.aiProvider === 'local'}
             inputMode={settings.pttInputMode}
             disabled={evaluating}
             allowTextInput={false}

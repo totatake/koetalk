@@ -42,6 +42,7 @@ export function RoleplayScreen({
   const {
     player,
     recorder,
+    speechRecognizer,
     settings,
     isLiveMode,
     getAiClient,
@@ -146,7 +147,9 @@ export function RoleplayScreen({
           savedPhraseId,
           inputKind: input.type,
           recordedAudio:
-            input.type === 'audio' ? { base64: input.base64, mimeType: input.mimeType } : undefined,
+            input.type === 'audio' && input.base64
+              ? { base64: input.base64, mimeType: input.mimeType }
+              : undefined,
         });
         stateRef.current = nextState;
         setState(nextState);
@@ -175,6 +178,7 @@ export function RoleplayScreen({
         base64: audio.base64,
         mimeType: audio.mimeType,
         durationMs: audio.durationMs,
+        transcript: audio.transcript,
       });
     },
     [processTurn]
@@ -363,6 +367,8 @@ export function RoleplayScreen({
 
         <PushToTalkButton
           recorder={recorder}
+          speechRecognizer={speechRecognizer}
+          preferSpeechRecognition={settings.aiProvider === 'local'}
           inputMode={settings.pttInputMode}
           disabled={state.isProcessing || state.phase === 'completed'}
           showJapaneseHelper={!isCoach}

@@ -2,6 +2,7 @@ export type RecordedAudio = {
   base64: string;
   mimeType: string;
   durationMs: number;
+  transcript?: string;
 };
 
 export type RecorderErrorCode =

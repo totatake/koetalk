@@ -36,6 +36,7 @@ const VALID_PROVIDERS = new Set<AppSettings['aiProvider']>([
   'openai',
   'openai_compatible',
   'claude',
+  'local',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

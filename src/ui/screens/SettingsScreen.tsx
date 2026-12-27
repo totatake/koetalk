@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { testClaudeConnection } from '../../core/ai/claudeClient';
 import { DEFAULT_OPENAI_BASE_URL, testOpenAiCompatibleConnection } from '../../core/ai/openAiClient';
 import { parseBackupJson } from '../../core/backup/backup';
@@ -8,6 +8,7 @@ import {
   testGeminiConnection,
 } from '../../core/gemini/client';
 import type { AiProviderId, CustomAudioMode, DriveSyncScope } from '../../core/types';
+import type { LocalAiStatus } from '../../ports/LocalAi';
 import { useApp } from '../context/appContextStore';
 import { EyeIcon, EyeOffIcon, TrashIcon } from '../components/Icons';
 
@@ -22,6 +23,7 @@ const PROVIDER_TABS: Array<{ id: AiProviderId; label: string }> = [
   { id: 'openai', label: 'OpenAI' },
   { id: 'openai_compatible', label: '自宅AI・互換' },
   { id: 'claude', label: 'Claude' },
+  { id: 'local', label: '端末内蔵AI' },
 ];
 
 const SPEECH_RATES = [0.75, 0.9, 1.0, 1.15];
@@ -47,6 +49,7 @@ export function SettingsScreen() {
     settings,
     isLiveMode,
     providerLabel,
+    localAiRuntime,
     updateSettings,
     exportBackupJson,
     importBackupData,
@@ -69,6 +72,60 @@ export function SettingsScreen() {
   const [driveClientIdDraft, setDriveClientIdDraft] = useState(settings.googleDriveClientId);
   const [driveSyncing, setDriveSyncing] = useState(false);
   const [driveFeedback, setDriveFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const [localAiStatus, setLocalAiStatus] = useState<LocalAiStatus | null>(null);
+  const [localAiLoading, setLocalAiLoading] = useState(false);
+  const [localPreparePct, setLocalPreparePct] = useState<number | null>(null);
+  const [localAiMessage, setLocalAiMessage] = useState<string | null>(null);
+
+  const refreshLocalAiStatus = useCallback(async () => {
+    setLocalAiLoading(true);
+    setLocalAiMessage(null);
+    try {
+      const status = await localAiRuntime.getStatus();
+      setLocalAiStatus(status);
+    } finally {
+      setLocalAiLoading(false);
+    }
+  }, [localAiRuntime]);
+
+  useEffect(() => {
+    if (settings.aiProvider !== 'local') return;
+    let active = true;
+    localAiRuntime
+      .getStatus()
+      .then((status) => {
+        if (active) setLocalAiStatus(status);
+      })
+      .catch(() => {
+        // Keep previous status or loading fallback on transient error.
+      });
+    return () => {
+      active = false;
+    };
+  }, [localAiRuntime, settings.aiProvider]);
+
+  const handlePrepareLocalAi = async () => {
+    if (!localAiRuntime.prepare) {
+      await refreshLocalAiStatus();
+      return;
+    }
+    setLocalAiLoading(true);
+    setLocalAiMessage(null);
+    setLocalPreparePct(0);
+    try {
+      await localAiRuntime.prepare((pct) => setLocalPreparePct(pct));
+      setLocalAiMessage('端末内AIモデルの準備が完了しました！');
+      await refreshLocalAiStatus();
+    } catch (err) {
+      setLocalAiMessage(
+        err instanceof Error ? err.message : '端末内AIモデルの準備に失敗しました。'
+      );
+    } finally {
+      setLocalPreparePct(null);
+      setLocalAiLoading(false);
+    }
+  };
 
   const [backupFeedback, setBackupFeedback] = useState<{ ok: boolean; message: string } | null>(
     null
@@ -293,7 +350,7 @@ export function SettingsScreen() {
       <section className="settings-group" aria-label="AIエンジン設定">
         <h2 className="settings-group__title">AIエンジン</h2>
 
-        <div className="segmented-control segmented-control--4" role="tablist" aria-label="AIプロバイダ">
+        <div className="chip-tabs" role="tablist" aria-label="AIプロバイダ" style={{ marginBottom: 4 }}>
           {PROVIDER_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -301,14 +358,13 @@ export function SettingsScreen() {
               type="button"
               role="tab"
               aria-selected={settings.aiProvider === tab.id}
-              className={`segmented-control__item ${
-                settings.aiProvider === tab.id ? 'segmented-control__item--active' : ''
+              className={`chip-tab ${
+                settings.aiProvider === tab.id ? 'chip-tab--active' : ''
               }`}
               onClick={() => {
                 setTestResult(null);
                 void updateSettings({ aiProvider: tab.id });
               }}
-              style={{ fontSize: 11.5, padding: '7px 4px' }}
             >
               {tab.label}
             </button>
@@ -619,25 +675,100 @@ export function SettingsScreen() {
           </>
         )}
 
-        <div className="review-btn-pair">
-          <button
-            id="save-api-key-btn"
-            type="button"
-            className="btn-primary"
-            onClick={() => void handleSaveCurrentProvider()}
-          >
-            保存する
-          </button>
-          <button
-            id="test-api-key-btn"
-            type="button"
-            className="btn-secondary"
-            disabled={testing}
-            onClick={() => void handleTestConnection()}
-          >
-            {testing ? '確認中...' : '接続テスト'}
-          </button>
-        </div>
+        {settings.aiProvider === 'local' && (
+          <div className="stack-sm">
+            <div className="dashboard-card" style={{ padding: 12 }}>
+              <div className="row-between">
+                <strong style={{ fontSize: 13.5 }}>
+                  {localAiStatus?.engineName ?? '端末状態を確認中...'}
+                </strong>
+                <span
+                  className={`mode-tag ${
+                    localAiStatus?.availability === 'ready' ? 'mode-tag--live' : 'mode-tag--coach'
+                  }`}
+                >
+                  {localAiStatus?.availability === 'ready'
+                    ? 'LLM利用可'
+                    : localAiStatus?.availability === 'downloadable'
+                      ? 'DL可能'
+                      : '内蔵オフライン'}
+                </span>
+              </div>
+              <p className="field-helper" style={{ margin: 0 }}>
+                {localAiStatus?.detailJa ??
+                  'ブラウザのBuilt-in AI（Gemini Nano）やWebGPU、音声認識への対応状況を確認しています。'}
+              </p>
+              <div className="row-between" style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>
+                <span>WebGPU: {localAiStatus?.supportsWebGpu ? '対応' : '非対応'}</span>
+                <span>
+                  ブラウザ音声認識: {localAiStatus?.supportsSpeechRecognition ? '対応' : '非対応'}
+                </span>
+              </div>
+            </div>
+
+            {localPreparePct !== null && (
+              <div className="progress-track" style={{ marginBottom: 0 }}>
+                <div
+                  className="progress-track__fill"
+                  style={{ width: `${localPreparePct}%`, background: 'var(--coach-ink)' }}
+                />
+              </div>
+            )}
+
+            <div className="review-btn-pair">
+              <button
+                id="local-ai-refresh-btn"
+                type="button"
+                className="btn-secondary"
+                disabled={localAiLoading}
+                onClick={() => void refreshLocalAiStatus()}
+              >
+                {localAiLoading ? '確認中...' : '状態を再確認'}
+              </button>
+              <button
+                id="local-ai-prepare-btn"
+                type="button"
+                className="btn-sage"
+                disabled={localAiLoading || localAiStatus?.availability !== 'downloadable'}
+                onClick={() => void handlePrepareLocalAi()}
+              >
+                モデル準備
+              </button>
+            </div>
+
+            {localAiMessage && (
+              <div className="alert-box alert-box--ok" role="status">
+                {localAiMessage}
+              </div>
+            )}
+
+            <p className="field-helper" style={{ marginTop: 0 }}>
+              ※通信不要・APIキー不要で動作します。より精度の高い音響レベルの発音矯正をしたいときは、上のタブからいつでも Gemini / OpenAI / 自宅AI へ切り替えられます。
+            </p>
+          </div>
+        )}
+
+        {settings.aiProvider !== 'local' && (
+          <div className="review-btn-pair">
+            <button
+              id="save-api-key-btn"
+              type="button"
+              className="btn-primary"
+              onClick={() => void handleSaveCurrentProvider()}
+            >
+              保存する
+            </button>
+            <button
+              id="test-api-key-btn"
+              type="button"
+              className="btn-secondary"
+              disabled={testing}
+              onClick={() => void handleTestConnection()}
+            >
+              {testing ? '確認中...' : '接続テスト'}
+            </button>
+          </div>
+        )}
 
         {savedBanner && (
           <div className="alert-box alert-box--ok" role="status">

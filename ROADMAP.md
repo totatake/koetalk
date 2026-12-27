@@ -71,7 +71,7 @@ IndexedDB に蓄積された `SessionRecord`・`PhraseItem`・`PronunciationIssu
 
 ---
 
-## Phase 4：ローカル AI の端末内蔵（完全オフライン）＆ ネイティブ化
+## Phase 4：ローカル AI の端末内蔵（完全オフライン）＆ ネイティブ化（PWA版実装済み・ネイティブ版は将来拡張）
 
 同じ `AiConversationClient` インターフェースに `LocalAiClient` を追加し、クラウド API・自宅 AI・端末内 AI を切り替えられるようにします。
 
