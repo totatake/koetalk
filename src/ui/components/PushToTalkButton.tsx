@@ -18,6 +18,10 @@ type PushToTalkButtonProps = {
   onBeforeRecord?: () => void;
   onChangeInputMode?: (mode: 'hold' | 'toggle') => void;
   defaultTextOpen?: boolean;
+  handsFreeEnabled?: boolean;
+  handsFreeActive?: boolean;
+  handsFreeStatusText?: string | null;
+  onToggleHandsFree?: () => void;
 };
 
 export function PushToTalkButton({
@@ -35,6 +39,10 @@ export function PushToTalkButton({
   onBeforeRecord,
   onChangeInputMode,
   defaultTextOpen = false,
+  handsFreeEnabled = false,
+  handsFreeActive = false,
+  handsFreeStatusText = null,
+  onToggleHandsFree,
 }: PushToTalkButtonProps) {
   const [recording, setRecording] = useState(false);
   const [holding, setHolding] = useState(false);
@@ -329,7 +337,7 @@ export function PushToTalkButton({
   }, [beginHoldLock, disabled, endHoldLock, inputMode, recorder, startRecording, stopAndSend, textOpen]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (disabled || inputMode === 'toggle') return;
+    if (disabled || inputMode === 'toggle' || handsFreeEnabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
     beginHoldLock();
@@ -343,7 +351,7 @@ export function PushToTalkButton({
   };
 
   const handlePointerEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (inputMode === 'toggle') return;
+    if (inputMode === 'toggle' || handsFreeEnabled) return;
     if (activePointerRef.current === null || e.pointerId !== activePointerRef.current) return;
     activePointerRef.current = null;
     endHoldLock();
@@ -355,7 +363,12 @@ export function PushToTalkButton({
   };
 
   const handleClick = () => {
-    if (disabled || inputMode !== 'toggle') return;
+    if (disabled) return;
+    if (handsFreeEnabled) {
+      onToggleHandsFree?.();
+      return;
+    }
+    if (inputMode !== 'toggle') return;
     if (recording) {
       void stopAndSend();
     } else {
@@ -438,6 +451,21 @@ export function PushToTalkButton({
                   キャンセル
                 </button>
               </div>
+            ) : handsFreeEnabled ? (
+              <div className="ptt-handsfree-banner" role="status" aria-live="polite">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {handsFreeActive && <span className="ptt-handsfree-dot" aria-hidden="true" />}
+                  <span>{handsFreeStatusText || 'ハンズフリー待機中'}</span>
+                </span>
+                <button
+                  type="button"
+                  className="btn-text"
+                  onClick={() => onToggleHandsFree?.()}
+                  style={{ color: 'var(--coach-ink)', fontSize: 11.5, padding: '2px 4px' }}
+                >
+                  停止
+                </button>
+              </div>
             ) : (
               <p className="ptt-caption">
                 {inputMode === 'hold'
@@ -455,7 +483,7 @@ export function PushToTalkButton({
                   type="button"
                   className="helper-ja-pill"
                   onClick={openJapaneseHelper}
-                  disabled={disabled || recording}
+                  disabled={disabled || recording || handsFreeEnabled}
                 >
                   <HelpCircleIcon size={14} />
                   日本語で聞く
@@ -467,14 +495,24 @@ export function PushToTalkButton({
               ref={buttonRef}
               id="ptt-mic-button"
               type="button"
-              className={`ptt-button ${recording ? 'ptt-button--recording' : holding ? 'ptt-button--pressing' : ''}`}
+              className={`ptt-button ${
+                handsFreeEnabled
+                  ? 'ptt-button--handsfree'
+                  : recording
+                    ? 'ptt-button--recording'
+                    : holding
+                      ? 'ptt-button--pressing'
+                      : ''
+              }`}
               disabled={disabled}
               aria-label={
-                recording
-                  ? '録音中。離して送信'
-                  : inputMode === 'hold'
-                    ? '押している間だけ録音'
-                    : 'タップして録音開始・停止'
+                handsFreeEnabled
+                  ? 'ハンズフリーを停止'
+                  : recording
+                    ? '録音中。離して送信'
+                    : inputMode === 'hold'
+                      ? '押している間だけ録音'
+                      : 'タップして録音開始・停止'
               }
               onPointerDown={handlePointerDown}
               onPointerUp={handlePointerEnd}
@@ -494,6 +532,7 @@ export function PushToTalkButton({
                   type="button"
                   className="icon-btn"
                   onClick={() => {
+                    if (handsFreeEnabled) onToggleHandsFree?.();
                     setTextOpen(true);
                     setTimeout(() => inputRef.current?.focus(), 40);
                   }}
@@ -514,6 +553,42 @@ export function PushToTalkButton({
                   ? '話し終わったら指を離して送信'
                   : '話し終わったらもう一度タップして送信'}
               </p>
+            ) : onToggleHandsFree && onChangeInputMode ? (
+              <div className="ptt-mode-pills" role="group" aria-label="音声入力モード">
+                <button
+                  id="ptt-dock-mode-hold"
+                  type="button"
+                  className={`ptt-mode-pill ${!handsFreeEnabled && inputMode === 'hold' ? 'ptt-mode-pill--active' : ''}`}
+                  disabled={disabled}
+                  onClick={() => {
+                    if (handsFreeEnabled) onToggleHandsFree();
+                    onChangeInputMode('hold');
+                  }}
+                >
+                  長押し
+                </button>
+                <button
+                  id="ptt-dock-mode-toggle"
+                  type="button"
+                  className={`ptt-mode-pill ${!handsFreeEnabled && inputMode === 'toggle' ? 'ptt-mode-pill--active' : ''}`}
+                  disabled={disabled}
+                  onClick={() => {
+                    if (handsFreeEnabled) onToggleHandsFree();
+                    onChangeInputMode('toggle');
+                  }}
+                >
+                  タップ
+                </button>
+                <button
+                  id="ptt-dock-mode-handsfree"
+                  type="button"
+                  className={`ptt-mode-pill ptt-mode-pill--handsfree ${handsFreeEnabled ? 'ptt-mode-pill--active' : ''}`}
+                  disabled={disabled}
+                  onClick={() => onToggleHandsFree()}
+                >
+                  ハンズフリー
+                </button>
+              </div>
             ) : (
               onChangeInputMode && (
                 <button

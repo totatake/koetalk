@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { buildPatternDrillForScenario } from '../../core/scenarios/patternDrill';
 import type { PronunciationEvalResponse, Scenario } from '../../core/types';
 import type { RecordedAudio } from '../../ports/AudioRecorder';
 import { useApp } from '../context/appContextStore';
@@ -12,24 +13,64 @@ type WarmupScreenProps = {
   onComplete: () => void;
 };
 
+function renderHighlightedSentence(sentence: string, highlight: string) {
+  const idx = sentence.toLowerCase().indexOf(highlight.toLowerCase());
+  if (idx < 0) return sentence;
+  return (
+    <>
+      {sentence.slice(0, idx)}
+      <span className="pattern-highlight">{sentence.slice(idx, idx + highlight.length)}</span>
+      {sentence.slice(idx + highlight.length)}
+    </>
+  );
+}
+
 export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps) {
   const { player, recorder, speechRecognizer, settings, getAiClient, updateSettings } = useApp();
+  const [mode, setMode] = useState<'phrases' | 'pattern'>('phrases');
   const [index, setIndex] = useState(0);
+  const [patternIndex, setPatternIndex] = useState(0);
   const [practicedIds, setPracticedIds] = useState<string[]>([]);
   const [evaluating, setEvaluating] = useState(false);
   const [evalResult, setEvalResult] = useState<PronunciationEvalResponse | null>(null);
   const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
 
+  const patternDrill = useMemo(() => buildPatternDrillForScenario(scenario), [scenario]);
+
   const phrases = scenario.warmupPhrases;
-  const current = phrases[index];
-  const isLast = index === phrases.length - 1;
-  const hasPracticed = practicedIds.includes(current.id);
-  const progressPct = ((index + 1) / phrases.length) * 100;
+  const isPatternMode = mode === 'pattern';
+  const currentPhrase = phrases[index];
+  const currentSlot = patternDrill.items[patternIndex];
+  const activeId = isPatternMode ? currentSlot.id : currentPhrase.id;
+  const activeEnglish = isPatternMode ? currentSlot.fullEnglish : currentPhrase.english;
+  const activeJapanese = isPatternMode ? currentSlot.fullJapanese : currentPhrase.japanese;
+  const activeTip = isPatternMode ? patternDrill.tipJa : currentPhrase.tipJa;
+  const totalCount = isPatternMode ? patternDrill.items.length : phrases.length;
+  const activeIndex = isPatternMode ? patternIndex : index;
+  const isLast = activeIndex === totalCount - 1;
+  const hasPracticed = practicedIds.includes(activeId);
+  const progressPct = ((activeIndex + 1) / totalCount) * 100;
 
   const speak = (text: string, rate: number) => {
     player.unlock?.();
     void player.speakText(text, 'en-US', { rate });
+  };
+
+  const resetCurrentFeedback = () => {
+    if (recorder.isRecording()) {
+      void recorder.cancel();
+    }
+    player.stop();
+    setRecError(null);
+    setEvalResult(null);
+    setLastAudio(null);
+  };
+
+  const handleModeSwitch = (nextMode: 'phrases' | 'pattern') => {
+    if (nextMode === mode) return;
+    resetCurrentFeedback();
+    setMode(nextMode);
   };
 
   const handleRecorded = async (audio: RecordedAudio) => {
@@ -40,8 +81,8 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
 
     try {
       const res = await getAiClient().evaluatePronunciation({
-        targetEnglish: current.english,
-        targetJapanese: current.japanese,
+        targetEnglish: activeEnglish,
+        targetJapanese: activeJapanese,
         input: {
           type: 'audio',
           base64: audio.base64,
@@ -51,7 +92,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
         },
       });
       setEvalResult(res);
-      setPracticedIds((prev) => (prev.includes(current.id) ? prev : [...prev, current.id]));
+      setPracticedIds((prev) => (prev.includes(activeId) ? prev : [...prev, activeId]));
     } catch (err) {
       setRecError(
         err instanceof Error
@@ -64,16 +105,12 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
   };
 
   const handleNext = () => {
-    if (recorder.isRecording()) {
-      void recorder.cancel();
-    }
-    player.stop();
-    setRecError(null);
-    setEvalResult(null);
-    setLastAudio(null);
+    resetCurrentFeedback();
 
     if (isLast) {
       onComplete();
+    } else if (isPatternMode) {
+      setPatternIndex((i) => i + 1);
     } else {
       setIndex((i) => i + 1);
     }
@@ -118,16 +155,66 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
       </header>
 
       <main className="warmup-stage">
-        <div className="progress-track" aria-label={`フレーズ ${index + 1} / ${phrases.length}`}>
+        <div className="segmented-control" style={{ marginBottom: 12 }} role="tablist" aria-label="ウォームアップ形式">
+          <button
+            id="warmup-mode-phrases"
+            type="button"
+            role="tab"
+            aria-selected={!isPatternMode}
+            className={`segmented-control__item ${!isPatternMode ? 'segmented-control__item--active' : ''}`}
+            onClick={() => handleModeSwitch('phrases')}
+          >
+            定番フレーズ音読
+          </button>
+          <button
+            id="warmup-mode-pattern"
+            type="button"
+            role="tab"
+            aria-selected={isPatternMode}
+            className={`segmented-control__item ${isPatternMode ? 'segmented-control__item--active' : ''}`}
+            onClick={() => handleModeSwitch('pattern')}
+          >
+            30秒パターン5連発
+          </button>
+        </div>
+
+        <div className="progress-track" aria-label={`ステップ ${activeIndex + 1} / ${totalCount}`}>
           <div className="progress-track__fill" style={{ width: `${progressPct}%` }} />
         </div>
 
         <section className="warmup-card" aria-live="polite">
+          {isPatternMode && (
+            <div className="pattern-frame-box">
+              <p className="pattern-frame-box__template">{patternDrill.patternTemplate}</p>
+              <p className="pattern-frame-box__meaning">{patternDrill.patternMeaningJa}</p>
+              <div className="pattern-slots-row" aria-hidden="true">
+                {patternDrill.items.map((slot, idx) => (
+                  <span
+                    key={slot.id}
+                    className={`pattern-slot-dot ${
+                      idx === patternIndex
+                        ? 'pattern-slot-dot--current'
+                        : idx < patternIndex || practicedIds.includes(slot.id)
+                          ? 'pattern-slot-dot--done'
+                          : ''
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
           <p className="warmup-card__step">
-            WARMUP {index + 1} / {phrases.length}
+            {isPatternMode
+              ? `PATTERN ${patternIndex + 1} / ${patternDrill.items.length} · 「${currentSlot.slotJa}」`
+              : `WARMUP ${index + 1} / ${phrases.length}`}
           </p>
-          <p className="warmup-card__en">{current.english}</p>
-          <p className="warmup-card__ja">{current.japanese}</p>
+          <p className="warmup-card__en">
+            {isPatternMode
+              ? renderHighlightedSentence(currentSlot.fullEnglish, currentSlot.highlightWord)
+              : currentPhrase.english}
+          </p>
+          <p className="warmup-card__ja">{activeJapanese}</p>
 
           <div className="warmup-audio-row">
             <button
@@ -135,7 +222,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
               type="button"
               className="btn-secondary"
               style={{ flex: 1 }}
-              onClick={() => speak(current.english, settings.speechRate)}
+              onClick={() => speak(activeEnglish, settings.speechRate)}
             >
               <VolumeIcon size={17} />
               お手本を聞く
@@ -144,7 +231,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
               id="warmup-play-slow"
               type="button"
               className="btn-secondary"
-              onClick={() => speak(current.english, 0.75)}
+              onClick={() => speak(activeEnglish, 0.75)}
             >
               0.75x
             </button>
@@ -152,7 +239,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
 
           <div className="warmup-card__tip">
             <strong>ワンポイント：</strong>
-            {current.tipJa}
+            {activeTip}
           </div>
 
           {evaluating && (
@@ -190,7 +277,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
 
               <PronunciationCard
                 feedback={evalResult.pronunciationFeedback}
-                targetEnglish={current.english}
+                targetEnglish={activeEnglish}
                 spokenTranscript={evalResult.userTranscript}
                 onSpeakWord={(word) => speak(word, 0.75)}
               />
@@ -232,7 +319,11 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
             className="btn-primary"
             onClick={handleNext}
           >
-            {isLast ? 'ロールプレイをはじめる' : '声に出した・次へ'}
+            {isLast
+              ? 'ロールプレイをはじめる'
+              : isPatternMode
+                ? '言えた・次へ'
+                : '声に出した・次へ'}
             <ChevronRightIcon size={18} />
           </button>
         </div>

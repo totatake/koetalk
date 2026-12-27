@@ -1,7 +1,7 @@
 {
   "name": "koetalk",
   "private": true,
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Beginner-friendly AI English conversation PWA built with TypeScript, React, Vite, and Gemini API (Ports & Adapters architecture).",
   "type": "module",
   "scripts": {

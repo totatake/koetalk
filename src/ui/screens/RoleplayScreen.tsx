@@ -14,6 +14,11 @@ import {
   toSessionRecord,
   type ConversationState,
 } from '../../core/conversation/stateMachine';
+import {
+  createInitialVadState,
+  stepVadState,
+  type VadState,
+} from '../../core/audio/vadSilenceDetector';
 import { buildAdaptiveContext } from '../../core/conversation/adaptiveContext';
 import { buildSessionSummary } from '../../core/conversation/sessionSummary';
 import { createPhraseFromExtracted } from '../../core/phrasebook/phrasebook';
@@ -73,14 +78,26 @@ export function RoleplayScreen({
   const [sessionSaved, setSessionSaved] = useState(false);
   const [subtitleOverrides, setSubtitleOverrides] = useState<Record<string, boolean>>({});
   const [missionExpanded, setMissionExpanded] = useState(false);
+  const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
+  const [handsFreeStatus, setHandsFreeStatus] = useState<string | null>(null);
 
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<ConversationState>(state);
   const generationRef = useRef(0);
+  const handsFreeEnabledRef = useRef(false);
+  const handsFreeTimerRef = useRef<number | null>(null);
+  const handsFreeActiveRef = useRef(false);
+  const handsFreeProcessingRef = useRef(false);
+  const vadStateRef = useRef<VadState | null>(null);
+  const startHandsFreeRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    handsFreeEnabledRef.current = handsFreeEnabled;
+  }, [handsFreeEnabled]);
 
   const showToast = useCallback((text: string) => {
     setToastText(text);
@@ -89,11 +106,30 @@ export function RoleplayScreen({
     }, 2600);
   }, []);
 
+  const clearHandsFreeTimer = useCallback(() => {
+    if (handsFreeTimerRef.current !== null) {
+      window.clearTimeout(handsFreeTimerRef.current);
+      handsFreeTimerRef.current = null;
+    }
+  }, []);
+
   const stopActiveAudioAndRecording = useCallback(() => {
     player.stop();
     void recorder.cancel();
     speechRecognizer?.cancel();
   }, [player, recorder, speechRecognizer]);
+
+  const stopHandsFree = useCallback(() => {
+    clearHandsFreeTimer();
+    handsFreeEnabledRef.current = false;
+    handsFreeActiveRef.current = false;
+    handsFreeProcessingRef.current = false;
+    vadStateRef.current = null;
+    setHandsFreeEnabled(false);
+    setHandsFreeStatus(null);
+    void recorder.cancel();
+    speechRecognizer?.cancel();
+  }, [clearHandsFreeTimer, recorder, speechRecognizer]);
 
   // Auto-play opening message when autoPlayAiVoice is enabled.
   useEffect(() => {
@@ -103,7 +139,12 @@ export function RoleplayScreen({
       });
     }
     return () => {
+      clearHandsFreeTimer();
+      handsFreeEnabledRef.current = false;
+      handsFreeActiveRef.current = false;
       player.stop();
+      void recorder.cancel();
+      speechRecognizer?.cancel();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scenario.id]);
@@ -142,6 +183,9 @@ export function RoleplayScreen({
 
       const turnGen = generationRef.current;
       player.stop();
+      if (handsFreeEnabledRef.current) {
+        setHandsFreeStatus('送信中…');
+      }
       setState((prev) => setConversationProcessing(prev, true));
 
       try {
@@ -191,9 +235,24 @@ export function RoleplayScreen({
 
         if (settings.autoPlayAiVoice && !nextState.pendingTurn) {
           const speakLang = response.mode === 'coach' ? 'ja-JP' : 'en-US';
-          void player.speakText(response.aiMessage, speakLang, {
+          if (handsFreeEnabledRef.current) {
+            setHandsFreeStatus('AIの返答中…');
+          }
+          await player.speakText(response.aiMessage, speakLang, {
             rate: response.mode === 'coach' ? 1.0 : settings.speechRate,
           });
+        }
+
+        if (
+          turnGen === generationRef.current &&
+          handsFreeEnabledRef.current &&
+          !nextState.pendingTurn &&
+          nextState.phase !== 'completed'
+        ) {
+          clearHandsFreeTimer();
+          handsFreeTimerRef.current = window.setTimeout(() => {
+            startHandsFreeRef.current();
+          }, 350);
         }
       } catch (err) {
         if (turnGen !== generationRef.current) return;
@@ -202,9 +261,22 @@ export function RoleplayScreen({
             ? err.message
             : '応答を取得できませんでした。もう一度お試しください。';
         setState((prev) => setConversationError(prev, message));
+        if (handsFreeEnabledRef.current) {
+          stopHandsFree();
+        }
       }
     },
-    [adaptiveContext, addOrUpdatePhrase, getAiClient, player, settings.autoPlayAiVoice, settings.speechRate, showToast]
+    [
+      adaptiveContext,
+      addOrUpdatePhrase,
+      clearHandsFreeTimer,
+      getAiClient,
+      player,
+      settings.autoPlayAiVoice,
+      settings.speechRate,
+      showToast,
+      stopHandsFree,
+    ]
   );
 
   const handleRecorded = useCallback(
@@ -219,6 +291,126 @@ export function RoleplayScreen({
     },
     [processTurn]
   );
+
+  const startHandsFreeListening = useCallback(async () => {
+    if (
+      !handsFreeEnabledRef.current ||
+      handsFreeActiveRef.current ||
+      handsFreeProcessingRef.current ||
+      stateRef.current.isProcessing ||
+      stateRef.current.pendingTurn ||
+      stateRef.current.phase === 'completed'
+    ) {
+      return;
+    }
+
+    player.stop();
+    handsFreeActiveRef.current = true;
+    setHandsFreeStatus('話しかけてください…');
+
+    if (settings.aiProvider === 'local' && speechRecognizer?.isSupported()) {
+      const startedAt = Date.now();
+      try {
+        const transcript = await speechRecognizer.start('en-US');
+        handsFreeActiveRef.current = false;
+        if (!handsFreeEnabledRef.current) return;
+        await handleRecorded({
+          base64: '',
+          mimeType: 'audio/webm',
+          durationMs: Date.now() - startedAt,
+          transcript,
+        });
+      } catch (err) {
+        handsFreeActiveRef.current = false;
+        if (handsFreeEnabledRef.current) {
+          stopHandsFree();
+          setState((prev) =>
+            setConversationError(
+              prev,
+              err instanceof Error ? err.message : 'ハンズフリー音声認識を停止しました。'
+            )
+          );
+        }
+      }
+      return;
+    }
+
+    vadStateRef.current = createInitialVadState(Date.now());
+    try {
+      await recorder.start((level) => {
+        if (!handsFreeEnabledRef.current || handsFreeProcessingRef.current || !vadStateRef.current) {
+          return;
+        }
+        const prevPhase = vadStateRef.current.phase;
+        const nextVad = stepVadState(vadStateRef.current, level, Date.now());
+        vadStateRef.current = nextVad;
+
+        if (nextVad.phase !== prevPhase) {
+          if (nextVad.phase === 'speaking') {
+            setHandsFreeStatus('聞き取り中…');
+          } else if (nextVad.phase === 'trailing_silence') {
+            setHandsFreeStatus('無音を検知中…（自動送信）');
+          } else if (nextVad.phase === 'trigger_send') {
+            handsFreeProcessingRef.current = true;
+            handsFreeActiveRef.current = false;
+            setHandsFreeStatus('送信中…');
+            void recorder
+              .stop()
+              .then((audio) => handleRecorded(audio))
+              .catch((err) => {
+                setState((prev) =>
+                  setConversationError(
+                    prev,
+                    err instanceof Error ? err.message : '録音を送信できませんでした。'
+                  )
+                );
+                stopHandsFree();
+              })
+              .finally(() => {
+                handsFreeProcessingRef.current = false;
+              });
+          } else if (nextVad.phase === 'timeout_silent') {
+            stopHandsFree();
+            showToast('無音が続いたためハンズフリーを停止しました');
+          }
+        }
+      });
+    } catch (err) {
+      handsFreeActiveRef.current = false;
+      stopHandsFree();
+      setState((prev) =>
+        setConversationError(
+          prev,
+          err instanceof Error ? err.message : 'マイクを開始できませんでした。'
+        )
+      );
+    }
+  }, [handleRecorded, player, recorder, settings.aiProvider, showToast, speechRecognizer, stopHandsFree]);
+
+  useEffect(() => {
+    startHandsFreeRef.current = () => {
+      void startHandsFreeListening();
+    };
+  }, [startHandsFreeListening]);
+
+  const handleToggleHandsFree = useCallback(() => {
+    if (handsFreeEnabledRef.current) {
+      stopHandsFree();
+      showToast('ハンズフリーを停止しました');
+      return;
+    }
+    if (stateRef.current.isProcessing || stateRef.current.phase === 'completed') return;
+    if (stateRef.current.pendingTurn) {
+      showToast('「この内容で次へ進む」を押してから開始してください');
+      return;
+    }
+    player.unlock?.();
+    player.stop();
+    handsFreeEnabledRef.current = true;
+    setHandsFreeEnabled(true);
+    setHandsFreeStatus('話しかけてください…');
+    void startHandsFreeListening();
+  }, [player, showToast, startHandsFreeListening, stopHandsFree]);
 
   const handleTextSubmit = useCallback(
     async (text: string) => {
@@ -257,6 +449,9 @@ export function RoleplayScreen({
     if (current.isProcessing || current.phase === 'completed') return;
     const enabling = !current.repeatPracticeMode;
     const hadPending = current.repeatPracticeMode ? current.pendingTurn : null;
+    if (enabling && handsFreeEnabledRef.current) {
+      stopHandsFree();
+    }
     const nextState = setRepeatPracticeMode(current, enabling);
     stateRef.current = nextState;
     setState(nextState);
@@ -272,11 +467,12 @@ export function RoleplayScreen({
         ? '反復練習ON：発言しても次へ進まず、同じ場面を言い直せます'
         : '反復練習OFF：会話が自動で進みます'
     );
-  }, [player, settings.autoPlayAiVoice, settings.speechRate, showToast]);
+  }, [player, settings.autoPlayAiVoice, settings.speechRate, showToast, stopHandsFree]);
 
   const handleRetryFromMessage = useCallback(
     (messageId: string) => {
       if (stateRef.current.isProcessing) return;
+      stopHandsFree();
       generationRef.current += 1;
       stopActiveAudioAndRecording();
       const nextState = rewindToUserMessage(stateRef.current, messageId);
@@ -285,11 +481,12 @@ export function RoleplayScreen({
       setState(nextState);
       showToast('この場面に戻しました。もう一度話してみましょう！');
     },
-    [showToast, stopActiveAudioAndRecording]
+    [showToast, stopActiveAudioAndRecording, stopHandsFree]
   );
 
   const handleRewindLastTurn = useCallback(() => {
     if (stateRef.current.isProcessing) return;
+    stopHandsFree();
     generationRef.current += 1;
     stopActiveAudioAndRecording();
     const nextState = rewindLastUserTurn(stateRef.current);
@@ -297,7 +494,7 @@ export function RoleplayScreen({
     stateRef.current = nextState;
     setState(nextState);
     showToast('直前の場面に戻しました。もう一度話してみましょう！');
-  }, [showToast, stopActiveAudioAndRecording]);
+  }, [showToast, stopActiveAudioAndRecording, stopHandsFree]);
 
   const handleAdvancePendingTurn = useCallback(() => {
     const current = stateRef.current;
@@ -315,6 +512,7 @@ export function RoleplayScreen({
   }, [player, settings.autoPlayAiVoice, settings.speechRate]);
 
   const handleRestartScenario = useCallback(() => {
+    stopHandsFree();
     stopActiveAudioAndRecording();
     generationRef.current += 1;
     const reset = createInitialConversationState(scenario, Date.now(), {
@@ -331,9 +529,10 @@ export function RoleplayScreen({
         rate: settings.speechRate,
       });
     }
-  }, [player, scenario, settings.autoPlayAiVoice, settings.speechRate, showToast, stopActiveAudioAndRecording]);
+  }, [player, scenario, settings.autoPlayAiVoice, settings.speechRate, showToast, stopActiveAudioAndRecording, stopHandsFree]);
 
   const handleFinishSession = async () => {
+    stopHandsFree();
     stopActiveAudioAndRecording();
     generationRef.current += 1;
     const completed = markConversationCompleted(stateRef.current);
@@ -746,6 +945,10 @@ export function RoleplayScreen({
           onTextSubmit={handleTextSubmit}
           onError={(msg) => setState((prev) => setConversationError(prev, msg))}
           onChangeInputMode={(mode) => void updateSettings({ pttInputMode: mode })}
+          handsFreeEnabled={handsFreeEnabled}
+          handsFreeActive={handsFreeEnabled && !state.isProcessing}
+          handsFreeStatusText={handsFreeStatus}
+          onToggleHandsFree={handleToggleHandsFree}
         />
       </footer>
 
