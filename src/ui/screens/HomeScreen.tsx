@@ -8,6 +8,7 @@ import {
   SCENARIOS,
 } from '../../core/scenarios/scenarios';
 import type { DifficultyLevel, Scenario, ScenarioCategory } from '../../core/types';
+import { APP_VERSION, SW_CACHE_VERSION } from '../../core/version';
 import { useApp } from '../context/appContextStore';
 import { CheckIcon, ChevronRightIcon, ClockIcon, SparklesIcon } from '../components/Icons';
 
@@ -90,6 +91,13 @@ export function HomeScreen({
               height={34}
             />
             <h1 className="home-title">KoeTalk</h1>
+            <span
+              id="app-version-badge"
+              className="version-badge"
+              title={`KoeTalk v${APP_VERSION} (キャッシュ ${SW_CACHE_VERSION})`}
+            >
+              v{APP_VERSION}
+            </span>
           </div>
           <p className="home-subtitle">声に出すだけで続く、3ステップAI英会話</p>
         </div>

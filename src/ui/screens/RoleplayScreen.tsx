@@ -65,6 +65,7 @@ export function RoleplayScreen({
   );
   const [toastText, setToastText] = useState<string | null>(null);
   const [sessionSaved, setSessionSaved] = useState(false);
+  const [subtitleOverrides, setSubtitleOverrides] = useState<Record<string, boolean>>({});
 
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<ConversationState>(state);
@@ -314,6 +315,7 @@ export function RoleplayScreen({
     stateRef.current = reset;
     setState(reset);
     setSessionSaved(false);
+    setSubtitleOverrides({});
     showToast('最初からやり直します');
     if (settings.autoPlayAiVoice) {
       player.unlock?.();
@@ -372,7 +374,10 @@ export function RoleplayScreen({
           id="toggle-subtitles-btn"
           type="button"
           className={`icon-btn ${settings.showSubtitles ? '' : 'icon-btn--active'}`}
-          onClick={() => void updateSettings({ showSubtitles: !settings.showSubtitles })}
+          onClick={() => {
+            setSubtitleOverrides({});
+            void updateSettings({ showSubtitles: !settings.showSubtitles });
+          }}
           aria-label={settings.showSubtitles ? '字幕を隠す' : '字幕を表示'}
           title={settings.showSubtitles ? '字幕を隠す' : '字幕を表示'}
         >
@@ -446,24 +451,37 @@ export function RoleplayScreen({
       )}
 
       <div ref={timelineRef} className="chat-timeline">
-        {state.messages.map((msg) => (
-          <ChatMessageItem
-            key={msg.id}
-            message={msg}
-            showSubtitles={settings.showSubtitles}
-            showJapaneseTranslation={settings.showJapaneseTranslation}
-            speechRate={settings.speechRate}
-            savedPhraseIds={state.savedPhraseIds}
-            disableActions={state.isProcessing}
-            onSpeak={handleSpeak}
-            onPlayRecording={(audio) => {
-              player.unlock?.();
-              void player.play(audio);
-            }}
-            onSaveFeedbackPhrase={(fb) => void handleSaveFeedbackPhrase(fb)}
-            onRetryFromMessage={handleRetryFromMessage}
-          />
-        ))}
+        {state.messages.map((msg) => {
+          const isSubtitleVisible = subtitleOverrides[msg.id] ?? settings.showSubtitles;
+          return (
+            <ChatMessageItem
+              key={msg.id}
+              message={msg}
+              showSubtitles={isSubtitleVisible}
+              globalShowSubtitles={settings.showSubtitles}
+              showJapaneseTranslation={settings.showJapaneseTranslation}
+              speechRate={settings.speechRate}
+              savedPhraseIds={state.savedPhraseIds}
+              disableActions={state.isProcessing}
+              onSpeak={handleSpeak}
+              onPlayRecording={(audio) => {
+                player.unlock?.();
+                void player.play(audio);
+              }}
+              onSaveFeedbackPhrase={(fb) => void handleSaveFeedbackPhrase(fb)}
+              onRetryFromMessage={handleRetryFromMessage}
+              onToggleSubtitle={
+                msg.sender === 'ai'
+                  ? () =>
+                      setSubtitleOverrides((prev) => ({
+                        ...prev,
+                        [msg.id]: !(prev[msg.id] ?? settings.showSubtitles),
+                      }))
+                  : undefined
+              }
+            />
+          );
+        })}
 
         {state.pendingTurn && (
           <PendingTurnCard

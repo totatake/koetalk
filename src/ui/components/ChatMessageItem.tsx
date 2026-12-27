@@ -1,11 +1,11 @@
-import { useState } from 'react';
 import type { ChatMessage, GrammarFeedback } from '../../core/types';
-import { BookmarkIcon, CheckIcon, MicIcon, RotateCcwIcon, VolumeIcon } from './Icons';
+import { BookmarkIcon, CheckIcon, EyeIcon, EyeOffIcon, MicIcon, RotateCcwIcon, VolumeIcon } from './Icons';
 import { PronunciationCard } from './PronunciationCard';
 
 type ChatMessageItemProps = {
   message: ChatMessage;
   showSubtitles: boolean;
+  globalShowSubtitles?: boolean;
   showJapaneseTranslation: boolean;
   speechRate: number;
   savedPhraseIds: string[];
@@ -14,6 +14,7 @@ type ChatMessageItemProps = {
   onPlayRecording?: (audio: { base64: string; mimeType: string }) => void;
   onSaveFeedbackPhrase: (feedback: GrammarFeedback) => void;
   onRetryFromMessage?: (messageId: string) => void;
+  onToggleSubtitle?: () => void;
 };
 
 const LANG_LABELS: Record<'en' | 'ja' | 'mixed', string> = {
@@ -25,6 +26,7 @@ const LANG_LABELS: Record<'en' | 'ja' | 'mixed', string> = {
 export function ChatMessageItem({
   message,
   showSubtitles,
+  globalShowSubtitles = showSubtitles,
   showJapaneseTranslation,
   speechRate,
   savedPhraseIds,
@@ -33,8 +35,8 @@ export function ChatMessageItem({
   onPlayRecording,
   onSaveFeedbackPhrase,
   onRetryFromMessage,
+  onToggleSubtitle,
 }: ChatMessageItemProps) {
-  const [revealed, setRevealed] = useState(false);
 
   if (message.sender === 'user') {
     const fb = message.grammarFeedback;
@@ -145,31 +147,33 @@ export function ChatMessageItem({
   }
 
   const isCoach = message.sender === 'coach';
-  const isMasked = !isCoach && !showSubtitles && !revealed;
+  const isMasked = !isCoach && !showSubtitles;
+  const canTapBubbleToToggle =
+    !isCoach && Boolean(onToggleSubtitle) && (isMasked || !globalShowSubtitles);
 
   return (
     <div className={`msg-row ${isCoach ? 'msg-row--coach' : 'msg-row--ai'}`}>
       <div className={`msg-bubble ${isCoach ? 'msg-bubble--coach' : 'msg-bubble--ai'}`}>
         <div
           onClick={() => {
-            if (isMasked) setRevealed(true);
+            if (canTapBubbleToToggle && onToggleSubtitle) onToggleSubtitle();
           }}
-          role={isMasked ? 'button' : undefined}
-          tabIndex={isMasked ? 0 : undefined}
+          role={canTapBubbleToToggle ? 'button' : undefined}
+          tabIndex={canTapBubbleToToggle ? 0 : undefined}
           onKeyDown={(e) => {
-            if (isMasked && (e.key === 'Enter' || e.key === ' ')) {
+            if (canTapBubbleToToggle && onToggleSubtitle && (e.key === 'Enter' || e.key === ' ')) {
               e.preventDefault();
-              setRevealed(true);
+              onToggleSubtitle();
             }
           }}
         >
           <p
-            className={`${isCoach ? '' : 'msg-bubble__en'} ${isMasked ? 'msg-bubble__en--masked' : ''}`}
+            className={`${isCoach ? '' : 'msg-bubble__en'} ${isMasked ? 'msg-bubble__en--masked' : ''} ${canTapBubbleToToggle ? 'msg-bubble__en--toggleable' : ''}`}
             style={isCoach ? { fontSize: 13.5, fontWeight: 600 } : undefined}
           >
             {message.text}
           </p>
-          {isMasked && <span className="msg-bubble__peek-hint">タップして字幕を表示</span>}
+          {isMasked && <span className="msg-bubble__peek-hint">タップして英文を表示</span>}
         </div>
 
         {showJapaneseTranslation && message.japaneseTranslation && !isCoach && (
@@ -195,6 +199,18 @@ export function ChatMessageItem({
             >
               0.75x
             </button>
+            {onToggleSubtitle && (
+              <button
+                type="button"
+                className={`msg-audio-btn msg-subtitle-toggle-btn ${isMasked ? 'msg-audio-btn--active' : ''}`}
+                onClick={onToggleSubtitle}
+                aria-label={isMasked ? '英文を表示' : '英文を隠す'}
+                aria-pressed={!isMasked}
+              >
+                {isMasked ? <EyeIcon size={13} /> : <EyeOffIcon size={13} />}
+                {isMasked ? '英文を表示' : '英文を隠す'}
+              </button>
+            )}
           </div>
         )}
       </div>

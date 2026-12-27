@@ -290,6 +290,22 @@ p {
   line-height: 1.15;
 }
 
+.version-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line-soft);
+  color: var(--ink-tertiary);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .home-subtitle {
   margin-top: 6px;
   font-size: 12.5px;
@@ -889,6 +905,10 @@ p {
   transition: filter 0.2s var(--ease-out);
 }
 
+.msg-bubble__en--toggleable {
+  cursor: pointer;
+}
+
 .msg-bubble__peek-hint {
   display: inline-block;
   margin-top: 4px;
@@ -912,6 +932,7 @@ p {
 .msg-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
 }
@@ -932,6 +953,16 @@ p {
 .msg-audio-btn:hover {
   background: var(--bg-pressed);
   color: var(--ink-primary);
+}
+
+.msg-audio-btn--active {
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+}
+
+.msg-audio-btn--active:hover {
+  background: #f8e2d8;
+  color: var(--accent-coral);
 }
 
 /* Grammar Feedback Card */

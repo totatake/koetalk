@@ -8,6 +8,7 @@ import {
   testGeminiConnection,
 } from '../../core/gemini/client';
 import type { AiProviderId, CustomAudioMode, DriveSyncScope } from '../../core/types';
+import { APP_VERSION, SW_CACHE_VERSION } from '../../core/version';
 import type { LocalAiStatus } from '../../ports/LocalAi';
 import { useApp } from '../context/appContextStore';
 import { EyeIcon, EyeOffIcon, TrashIcon } from '../components/Icons';
@@ -1084,6 +1085,12 @@ export function SettingsScreen() {
 
       <section className="settings-group" aria-label="設計情報">
         <h2 className="settings-group__title">アプリについて</h2>
+        <div className="row-between" style={{ fontSize: 13 }}>
+          <span style={{ color: 'var(--ink-secondary)', fontWeight: 600 }}>バージョン</span>
+          <strong id="settings-app-version" style={{ fontFamily: 'var(--font-display)' }}>
+            v{APP_VERSION}（キャッシュ {SW_CACHE_VERSION}）
+          </strong>
+        </div>
         <p className="field-helper" style={{ marginTop: 0 }}>
           KoeTalkはPorts &amp; Adapters設計（<code>src/core/</code>・<code>src/ports/</code>）で構築されているため、会話ロジック・マルチAI連携・FSRSフレーズ帳ロジックをそのままReact Native (Expo)アプリへ再利用できます。
         </p>
