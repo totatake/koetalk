@@ -8,6 +8,10 @@ import type {
   SuggestedResponse,
 } from '../types';
 import type { HistoryEntry } from '../gemini/client';
+import {
+  getScenarioMissions,
+  normalizeCompletedMissionIndices,
+} from './sessionSummary';
 
 export type ConversationPhase = 'roleplay' | 'coach' | 'completed';
 
@@ -27,12 +31,15 @@ export type PendingTurn = {
   userMessage: ChatMessage;
   assistantMessage: ChatMessage;
   nextSuggestedResponses: SuggestedResponse[];
+  nextCompletedMissionIndices: number[];
   savedPhraseId?: string;
 };
 
 export type ConversationState = {
   phase: ConversationPhase;
   scenario: Scenario;
+  missions: string[];
+  completedMissionIndices: number[];
   messages: ChatMessage[];
   suggestedResponses: SuggestedResponse[];
   activeCoachAdvice: CoachAdvice | null;
@@ -65,6 +72,10 @@ function appendUniqueId(ids: string[], id?: string): string[] {
   return [...ids, id];
 }
 
+function unionMissionIndices(current: number[], incoming: number[] | undefined, count: number): number[] {
+  return normalizeCompletedMissionIndices([...current, ...(incoming ?? [])], count);
+}
+
 export type InitialConversationOptions = {
   repeatPracticeMode?: boolean;
 };
@@ -75,6 +86,7 @@ export function createInitialConversationState(
   options: InitialConversationOptions = {}
 ): ConversationState {
   const initialHints = scenario.initialHints.slice(0, 3);
+  const missions = getScenarioMissions(scenario);
   const opening: ChatMessage = {
     id: makeMessageId('ai', now),
     sender: 'ai',
@@ -83,11 +95,14 @@ export function createInitialConversationState(
     timestamp: now,
     mode: 'roleplay',
     suggestedResponsesSnapshot: initialHints,
+    completedMissionIndicesSnapshot: [],
   };
 
   return {
     phase: 'roleplay',
     scenario,
+    missions,
+    completedMissionIndices: [],
     messages: [opening],
     suggestedResponses: initialHints,
     activeCoachAdvice: null,
@@ -166,6 +181,11 @@ export function applyTurnResponse(
     response.suggestedResponses.length > 0
       ? response.suggestedResponses.slice(0, 3)
       : state.suggestedResponses;
+  const nextCompletedMissionIndices = unionMissionIndices(
+    state.completedMissionIndices,
+    response.completedMissionIndices,
+    state.missions.length
+  );
 
   const assistantMessage: ChatMessage = {
     id: makeMessageId(enteringCoach ? 'coach' : 'ai', now + 1),
@@ -177,6 +197,7 @@ export function applyTurnResponse(
     coachAdvice: enteringCoach ? response.coachAdvice ?? undefined : undefined,
     savedPhraseId,
     suggestedResponsesSnapshot: nextSuggestedResponses,
+    completedMissionIndicesSnapshot: nextCompletedMissionIndices,
   };
 
   const savedPhraseIds = appendUniqueId(state.savedPhraseIds, savedPhraseId);
@@ -187,6 +208,7 @@ export function applyTurnResponse(
     return {
       ...state,
       phase: 'coach',
+      completedMissionIndices: nextCompletedMissionIndices,
       messages: nextMessages,
       suggestedResponses: nextSuggestedResponses,
       activeCoachAdvice: response.coachAdvice ?? state.activeCoachAdvice,
@@ -223,6 +245,7 @@ export function applyTurnResponse(
         userMessage,
         assistantMessage,
         nextSuggestedResponses,
+        nextCompletedMissionIndices,
         savedPhraseId,
       },
       retryGuide: null,
@@ -237,6 +260,7 @@ export function applyTurnResponse(
   return {
     ...state,
     phase: 'roleplay',
+    completedMissionIndices: nextCompletedMissionIndices,
     messages: nextMessages,
     suggestedResponses: nextSuggestedResponses,
     activeCoachAdvice: null,
@@ -253,13 +277,24 @@ export function applyTurnResponse(
 
 export function commitPendingTurn(state: ConversationState): ConversationState {
   if (!state.pendingTurn) return state;
-  const { userMessage, assistantMessage, nextSuggestedResponses, savedPhraseId } = state.pendingTurn;
+  const {
+    userMessage,
+    assistantMessage,
+    nextSuggestedResponses,
+    nextCompletedMissionIndices,
+    savedPhraseId,
+  } = state.pendingTurn;
   const nextMessages = [...state.messages, userMessage, assistantMessage];
   const counts = countTurns(nextMessages);
 
   return {
     ...state,
     phase: 'roleplay',
+    completedMissionIndices: unionMissionIndices(
+      state.completedMissionIndices,
+      nextCompletedMissionIndices,
+      state.missions.length
+    ),
     messages: nextMessages,
     suggestedResponses: nextSuggestedResponses,
     activeCoachAdvice: null,
@@ -318,6 +353,10 @@ export function rewindToUserMessage(
   const suggestedResponses = anchorMsg.suggestedResponsesSnapshot?.length
     ? anchorMsg.suggestedResponsesSnapshot.slice(0, 3)
     : state.scenario.initialHints.slice(0, 3);
+  const restoredMissions = normalizeCompletedMissionIndices(
+    anchorMsg.completedMissionIndicesSnapshot ?? [],
+    state.missions.length
+  );
 
   const attemptNumber = (state.retryCountsByAnchor[anchorMsg.id] ?? 0) + 1;
   const targetExample =
@@ -338,6 +377,7 @@ export function rewindToUserMessage(
   return {
     ...state,
     phase: isAnchorCoach ? 'coach' : 'roleplay',
+    completedMissionIndices: restoredMissions,
     messages: nextMessages,
     suggestedResponses,
     activeCoachAdvice: isAnchorCoach ? anchorMsg.coachAdvice ?? null : null,
@@ -395,14 +435,22 @@ export function toSessionRecord(
 ): SessionRecord {
   // Strip raw audio blobs and transient UI snapshots before persisting to keep local storage light.
   const persistedMessages: ChatMessage[] = state.messages.map((msg) => {
-    if (!msg.recordedAudio && !msg.suggestedResponsesSnapshot) return msg;
+    if (
+      !msg.recordedAudio &&
+      !msg.suggestedResponsesSnapshot &&
+      !msg.completedMissionIndicesSnapshot
+    ) {
+      return msg;
+    }
     const {
       recordedAudio: _omitAudio,
       suggestedResponsesSnapshot: _omitSnapshot,
+      completedMissionIndicesSnapshot: _omitMissions,
       ...rest
     } = msg;
     void _omitAudio;
     void _omitSnapshot;
+    void _omitMissions;
     return rest;
   });
 

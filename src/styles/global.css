@@ -3022,6 +3022,164 @@ p {
   border: 1px solid var(--coach-border);
 }
 
+/* Phase 5-3: Mission Strip & 3-Point Summary */
+.mission-strip {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-soft);
+  flex-shrink: 0;
+}
+
+.mission-strip__bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  text-align: left;
+  min-width: 0;
+}
+
+.mission-strip__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mission-strip__dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.mission-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.mission-dot--done {
+  background: var(--coach-ink);
+}
+
+.mission-strip__text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mission-strip__text--all-done {
+  color: var(--coach-ink);
+  font-weight: 700;
+}
+
+.mission-dropdown {
+  padding: 2px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mission-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+}
+
+.mission-item--done {
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+  font-weight: 600;
+}
+
+.mission-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mission-check--done {
+  background: var(--coach-ink);
+  border-color: var(--coach-ink);
+  color: var(--ink-inverse);
+}
+
+.summary-sheet--scrollable {
+  max-height: 86vh;
+  overflow-y: auto;
+}
+
+.summary-mission-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+  border: 1px solid var(--coach-border);
+  margin-top: 6px;
+}
+
+.summary-section {
+  background: var(--bg-canvas);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.summary-section__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+
+.rephrase-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.rephrase-item__orig {
+  font-size: 11.5px;
+  color: var(--ink-tertiary);
+  text-decoration: line-through;
+}
+
+.rephrase-item__better {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+
 
 
 

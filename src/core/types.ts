@@ -92,6 +92,7 @@ export type GeminiTurnResponse = {
   pronunciationFeedback: PronunciationFeedback | null;
   extractedPhrase: ExtractedPhrase | null;
   coachRepeatPassed: boolean;
+  completedMissionIndices?: number[];
 };
 
 export type ReviewEvalResponse = {
@@ -121,6 +122,7 @@ export type ChatMessage = {
   savedPhraseId?: string;
   recordedAudio?: { base64: string; mimeType: string };
   suggestedResponsesSnapshot?: SuggestedResponse[];
+  completedMissionIndicesSnapshot?: number[];
 };
 
 export type ReviewRating = 1 | 2 | 3 | 4;

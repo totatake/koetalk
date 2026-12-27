@@ -178,6 +178,14 @@ export const GEMINI_TURN_RESPONSE_SCHEMA = {
       description:
         'True when the user was in coach mode and just repeated the target English phrase well enough to resume the roleplay.',
     },
+    completedMissionIndices: {
+      type: 'ARRAY',
+      description:
+        '0-based indices of the scenario missions the learner has accomplished so far in the conversation.',
+      items: {
+        type: 'INTEGER',
+      },
+    },
   },
   required: [
     'mode',

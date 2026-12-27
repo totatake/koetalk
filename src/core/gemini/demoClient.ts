@@ -420,6 +420,10 @@ export class DemoConversationClient implements AiConversationClient {
         params.input.type === 'audio' ? buildDemoPronunciationFeedback(userText) : null,
       extractedPhrase: null,
       coachRepeatPassed: completingCoach,
+      completedMissionIndices: Array.from(
+        { length: Math.min(3, Math.max(1, params.history.filter((h) => h.role === 'user').length + 1)) },
+        (_, i) => i
+      ),
     };
   }
 

@@ -500,5 +500,55 @@ describe('Conversation state machine', () => {
     expect(record.messages[0].suggestedResponsesSnapshot).toBeUndefined();
     expect(record.messages[1].recordedAudio).toBeUndefined();
     expect(record.messages[2].suggestedResponsesSnapshot).toBeUndefined();
+    expect(record.messages[2].completedMissionIndicesSnapshot).toBeUndefined();
+  });
+
+  it('tracks completedMissionIndices monotonically and restores them on rewind', () => {
+    const initial = createInitialConversationState(cafeScenario, 1000);
+    expect(initial.missions).toHaveLength(3);
+    expect(initial.completedMissionIndices).toEqual([]);
+
+    const turn1 = applyTurnResponse(
+      initial,
+      {
+        mode: 'roleplay',
+        detectedLanguage: 'en',
+        userTranscript: 'Can I get an iced latte?',
+        aiMessage: 'Sure! What size?',
+        japaneseTranslation: 'サイズは？',
+        suggestedResponses: [{ english: 'Medium, please.', japanese: 'ミディアムで。' }],
+        coachAdvice: null,
+        grammarFeedback: null,
+        pronunciationFeedback: null,
+        extractedPhrase: null,
+        coachRepeatPassed: false,
+        completedMissionIndices: [0],
+      },
+      { now: 2000 }
+    );
+    expect(turn1.completedMissionIndices).toEqual([0]);
+
+    const turn2 = applyTurnResponse(
+      turn1,
+      {
+        mode: 'roleplay',
+        detectedLanguage: 'en',
+        userTranscript: 'Oat milk, medium please.',
+        aiMessage: 'For here or to go?',
+        japaneseTranslation: '店内ですか？',
+        suggestedResponses: [{ english: 'To go, please.', japanese: 'テイクアウトで。' }],
+        coachAdvice: null,
+        grammarFeedback: null,
+        pronunciationFeedback: null,
+        extractedPhrase: null,
+        coachRepeatPassed: false,
+        completedMissionIndices: [1],
+      },
+      { now: 3000 }
+    );
+    expect(turn2.completedMissionIndices).toEqual([0, 1]);
+
+    const rewound = rewindLastUserTurn(turn2);
+    expect(rewound.completedMissionIndices).toEqual([0]);
   });
 });

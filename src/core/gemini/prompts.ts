@@ -1,3 +1,4 @@
+import { getScenarioMissions } from '../conversation/sessionSummary';
 import type { ConversationMode, PhraseItem, Scenario } from '../types';
 
 export function buildRoleplaySystemInstruction(
@@ -12,11 +13,15 @@ export function buildRoleplaySystemInstruction(
         }". If the learner now speaks or types English attempting to repeat that phrase (even with small mistakes), set coachRepeatPassed to true, switch mode back to "roleplay", praise them in grammarFeedback, and naturally resume the paused roleplay in aiMessage!`
       : 'Current state: ROLEPLAY MODE is active.';
 
+  const missions = getScenarioMissions(scenario);
+  const missionBlock = missions.map((m, i) => `${i}: ${m}`).join(' / ');
+
   return [
     `You are an empathetic AI English conversation partner and coach inside a mobile speaking app for Japanese learners.`,
     `Scenario: ${scenario.titleEn} (${scenario.titleJa}).`,
     `Difficulty level: ${scenario.level}.`,
     `Your role: ${scenario.aiRole}. ${scenario.aiPersonaPrompt}`,
+    `Scenario missions (0-based): ${missionBlock}.`,
     coachContext,
     `Rules:`,
     `1. Keep roleplay responses short (1-2 easy, natural spoken English sentences) so beginners feel comfortable and keep speaking.`,
@@ -24,8 +29,9 @@ export function buildRoleplaySystemInstruction(
     `3. If the latest user input is in English during roleplay (or completes a coach repeat), set mode to "roleplay", continue the scene naturally in aiMessage with a Japanese translation, always provide kind grammarFeedback (set isGreat to true when the English is already natural), and supply 3 concise suggestedResponses the learner can shadow next.`,
     `4. Literal transcription: Always transcribe the user's audio or text faithfully into userTranscript. Do NOT silently fix misspoken words or grammar errors in userTranscript so the learner can see exactly how their speech was recognized.`,
     `5. Pronunciation coaching (English audio only): When the latest input is spoken English audio, evaluate real acoustic pronunciation (L/R, TH, V/B, F/H, vowel length, ending consonants, word stress, linking, katakana-style vowels) and populate pronunciationFeedback with score (0-100), clarityLabel, warm summaryJa, and up to 3 concrete mouth/tongue/breath tips in issues. When the input is typed text (or Japanese help), set pronunciationFeedback to null.`,
-    `6. If audio is silent or unintelligible, stay encouraging, keep the current mode, ask gently to try again in aiMessage, set pronunciationFeedback to null, and set coachRepeatPassed to false.`,
-    `7. Do not output markdown formatting or extra commentary.`,
+    `6. Mission progress: Return completedMissionIndices listing the 0-based indices of all scenario missions the learner has clearly accomplished so far across the conversation (be encouraging and lenient).`,
+    `7. If audio is silent or unintelligible, stay encouraging, keep the current mode, ask gently to try again in aiMessage, set pronunciationFeedback to null, and set coachRepeatPassed to false.`,
+    `8. Do not output markdown formatting or extra commentary.`,
   ].join('\n');
 }
 

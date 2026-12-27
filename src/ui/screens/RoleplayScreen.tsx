@@ -14,6 +14,7 @@ import {
   toSessionRecord,
   type ConversationState,
 } from '../../core/conversation/stateMachine';
+import { buildSessionSummary } from '../../core/conversation/sessionSummary';
 import { createPhraseFromExtracted } from '../../core/phrasebook/phrasebook';
 import type { GrammarFeedback, Scenario, TurnInput } from '../../core/types';
 import type { RecordedAudio } from '../../ports/AudioRecorder';
@@ -22,6 +23,7 @@ import { ChatMessageItem } from '../components/ChatMessageItem';
 import { CoachPanel } from '../components/CoachPanel';
 import { HintChipsBar } from '../components/HintChipsBar';
 import {
+  BookmarkIcon,
   CheckIcon,
   ChevronLeftIcon,
   EyeIcon,
@@ -66,6 +68,7 @@ export function RoleplayScreen({
   const [toastText, setToastText] = useState<string | null>(null);
   const [sessionSaved, setSessionSaved] = useState(false);
   const [subtitleOverrides, setSubtitleOverrides] = useState<Record<string, boolean>>({});
+  const [missionExpanded, setMissionExpanded] = useState(false);
 
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<ConversationState>(state);
@@ -340,6 +343,18 @@ export function RoleplayScreen({
   const isCoach = state.phase === 'coach';
   const hasUserTurn = state.messages.some((msg) => msg.sender === 'user');
   const latestPromptMessage = state.messages[state.messages.length - 1];
+  const missionDoneCount = state.completedMissionIndices.length;
+  const missionTotal = state.missions.length;
+  const allMissionsDone = missionTotal > 0 && missionDoneCount >= missionTotal;
+  const nextMissionIndex = state.missions.findIndex(
+    (_, idx) => !state.completedMissionIndices.includes(idx)
+  );
+  const nextMissionLabel =
+    nextMissionIndex >= 0 ? state.missions[nextMissionIndex] : '';
+  const sessionSummary =
+    state.phase === 'completed'
+      ? buildSessionSummary(state.messages, scenario, state.completedMissionIndices)
+      : null;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
@@ -442,6 +457,60 @@ export function RoleplayScreen({
           <span className="subbar-hint">話した後に言い直しできます</span>
         )}
       </div>
+
+      {missionTotal > 0 && (
+        <div className="mission-strip" aria-label="会話ミッション">
+          <button
+            id="mission-strip-toggle"
+            type="button"
+            className="mission-strip__bar"
+            aria-expanded={missionExpanded}
+            onClick={() => setMissionExpanded((open) => !open)}
+          >
+            <span className="mission-strip__left">
+              <span className="mission-strip__dots" aria-hidden="true">
+                {state.missions.map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={`mission-dot ${
+                      state.completedMissionIndices.includes(idx) ? 'mission-dot--done' : ''
+                    }`}
+                  />
+                ))}
+              </span>
+              <span
+                className={`mission-strip__text ${allMissionsDone ? 'mission-strip__text--all-done' : ''}`}
+              >
+                {allMissionsDone
+                  ? `✓ ミッション達成！終了してまとめを見る`
+                  : `目標 ${missionDoneCount}/${missionTotal}：${nextMissionLabel}`}
+              </span>
+            </span>
+            <span style={{ fontSize: 11, color: 'var(--ink-tertiary)', flexShrink: 0 }}>
+              {missionExpanded ? '閉じる' : '一覧'}
+            </span>
+          </button>
+
+          {missionExpanded && (
+            <div id="mission-dropdown" className="mission-dropdown">
+              {state.missions.map((mission, idx) => {
+                const done = state.completedMissionIndices.includes(idx);
+                return (
+                  <div
+                    key={mission}
+                    className={`mission-item ${done ? 'mission-item--done' : ''}`}
+                  >
+                    <span className={`mission-check ${done ? 'mission-check--done' : ''}`}>
+                      {done && <CheckIcon size={10} />}
+                    </span>
+                    <span>{mission}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {toastText && (
         <div className="toast" role="status" aria-live="polite">
@@ -675,9 +744,9 @@ export function RoleplayScreen({
         />
       </footer>
 
-      {state.phase === 'completed' && (
+      {state.phase === 'completed' && sessionSummary && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="summary-title">
-          <div className="summary-sheet">
+          <div className="summary-sheet summary-sheet--scrollable">
             <div>
               <p className="review-hero__eyebrow">SESSION COMPLETE</p>
               <h2 id="summary-title" className="review-hero__title" style={{ fontSize: 21 }}>
@@ -686,6 +755,10 @@ export function RoleplayScreen({
               <p className="review-hero__desc">
                 「{scenario.titleJa}」の会話をやりきりました。
               </p>
+              <span className="summary-mission-pill">
+                <CheckIcon size={12} />
+                ミッション {sessionSummary.missionDoneCount} / {sessionSummary.missions.length} 達成
+              </span>
             </div>
 
             <div className="summary-stats">
@@ -702,6 +775,64 @@ export function RoleplayScreen({
                 <span>保存フレーズ</span>
               </div>
             </div>
+
+            {sessionSummary.bestRephrases.length > 0 && (
+              <div className="summary-section" aria-label="今日の言い換えベスト3">
+                <p className="summary-section__title">今日の言い換えベスト{sessionSummary.bestRephrases.length}</p>
+                {sessionSummary.bestRephrases.map((item, idx) => (
+                  <div key={`${item.better}-${idx}`} className="rephrase-item">
+                    {!item.isGreat && item.original && item.original !== item.better && (
+                      <p className="rephrase-item__orig">{item.original}</p>
+                    )}
+                    <div className="row-between" style={{ gap: 6 }}>
+                      <p className="rephrase-item__better">{item.better}</p>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn-text"
+                          style={{ padding: 4 }}
+                          aria-label="お手本を再生"
+                          onClick={() => handleSpeak(item.better, 'en-US', 0.9)}
+                        >
+                          <VolumeIcon size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-text"
+                          style={{ padding: 4, color: 'var(--accent-coral)' }}
+                          aria-label="フレーズ帳に保存"
+                          onClick={() =>
+                            void handleSaveFeedbackPhrase({
+                              original: item.original,
+                              corrected: item.better,
+                              naturalAlternative: item.better,
+                              explanationJa: item.explanationJa,
+                              isGreat: item.isGreat,
+                            })
+                          }
+                        >
+                          <BookmarkIcon size={13} />
+                        </button>
+                      </div>
+                    </div>
+                    {item.explanationJa && (
+                      <p style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>
+                        {item.explanationJa}
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {sessionSummary.pronunciationSummaryJa && (
+              <div className="summary-section" aria-label="発音ワンポイント">
+                <p className="summary-section__title">発音ワンポイント</p>
+                <p style={{ fontSize: 12.5, color: 'var(--ink-primary)', lineHeight: 1.45 }}>
+                  {sessionSummary.pronunciationSummaryJa}
+                </p>
+              </div>
+            )}
 
             <div className="stack-sm">
               {state.savedPhraseIds.length > 0 && (

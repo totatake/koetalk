@@ -1,3 +1,7 @@
+import {
+  getScenarioMissions,
+  normalizeCompletedMissionIndices,
+} from '../conversation/sessionSummary';
 import type {
   GeminiTurnResponse,
   PhraseItem,
@@ -96,6 +100,10 @@ export function normalizeTurnResponse(
         : null,
     extractedPhrase: raw.extractedPhrase ?? null,
     coachRepeatPassed: Boolean(raw.coachRepeatPassed),
+    completedMissionIndices: normalizeCompletedMissionIndices(
+      raw.completedMissionIndices,
+      getScenarioMissions(scenario).length
+    ),
   };
 }
 
@@ -192,7 +200,8 @@ export function buildJsonSchemaInstruction(kind: 'turn' | 'review' | 'pronunciat
       '  "grammarFeedback": { "original": string, "corrected": string, "naturalAlternative": string, "explanationJa": string, "isGreat": boolean } | null,',
       '  "pronunciationFeedback": { "score": number (0-100), "clarityLabel": "excellent" | "good" | "needs_work", "summaryJa": string, "issues": [{ "word": string, "heardAs": string, "tipJa": string }] } | null,',
       '  "extractedPhrase": { "english": string, "japanese": string, "simpleAlternative": string, "nuanceNote": string } | null,',
-      '  "coachRepeatPassed": boolean',
+      '  "coachRepeatPassed": boolean,',
+      '  "completedMissionIndices": number[] (0-based indices of accomplished missions)',
       '}',
     ].join('\n');
   }
