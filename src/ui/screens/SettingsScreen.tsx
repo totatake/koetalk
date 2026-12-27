@@ -969,6 +969,48 @@ export function SettingsScreen() {
         </details>
       </section>
 
+      {/* In-App Study Goal Settings */}
+      <section className="settings-group" aria-label="学習目標">
+        <h2 className="settings-group__title">学習目標（アプリ内管理）</h2>
+
+        <div>
+          <span className="field-label">1日の目標学習時間</span>
+          <div className="segmented-control segmented-control--4">
+            {[3, 5, 10, 15].map((mins) => {
+              const active = settings.dailyGoalMinutes === mins;
+              return (
+                <button
+                  key={mins}
+                  id={`setting-goal-${mins}`}
+                  type="button"
+                  className={`segmented-control__item ${active ? 'segmented-control__item--active' : ''}`}
+                  onClick={() => void updateSettings({ dailyGoalMinutes: mins })}
+                >
+                  {mins}分
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="row-between" style={{ gap: 10 }}>
+          <label htmlFor="setting-reminder-time" className="field-label" style={{ margin: 0 }}>
+            目標学習時刻（目安）
+          </label>
+          <input
+            id="setting-reminder-time"
+            type="time"
+            className="field-input"
+            style={{ width: 'auto', minHeight: 36, padding: '5px 10px' }}
+            value={settings.reminderTime}
+            onChange={(e) => void updateSettings({ reminderTime: e.target.value })}
+          />
+        </div>
+        <p className="field-helper" style={{ marginTop: 0 }}>
+          外部カレンダーへは登録せず、アプリ内のホーム目標バーと「記録」タブのカレンダーだけで管理します。
+        </p>
+      </section>
+
       {/* Audio & Input Settings */}
       <section className="settings-group" aria-label="音声と入力">
         <h2 className="settings-group__title">音声・マイク設定</h2>

@@ -99,6 +99,7 @@ function pickPreferences(raw: unknown): BackupPreferences {
     autoPlayAiVoice: typeof src.autoPlayAiVoice === 'boolean' ? src.autoPlayAiVoice : true,
     pttInputMode: src.pttInputMode === 'toggle' ? 'toggle' : 'hold',
     reminderTime: pickReminderTime(src.reminderTime),
+    dailyGoalMinutes: Math.min(60, Math.max(1, Math.round(asFiniteNumber(src.dailyGoalMinutes, 5)))),
   };
 }
 
@@ -275,6 +276,7 @@ export function createBackupPayload(
       autoPlayAiVoice: safePreferences.autoPlayAiVoice,
       pttInputMode: safePreferences.pttInputMode,
       reminderTime: safePreferences.reminderTime,
+      dailyGoalMinutes: safePreferences.dailyGoalMinutes,
     },
   };
 }

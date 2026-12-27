@@ -193,6 +193,7 @@ export type AppSettings = {
   autoPlayAiVoice: boolean;
   pttInputMode: 'hold' | 'toggle';
   reminderTime: string;
+  dailyGoalMinutes: number;
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -218,4 +219,5 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoPlayAiVoice: true,
   pttInputMode: 'hold',
   reminderTime: '21:00',
+  dailyGoalMinutes: 5,
 };

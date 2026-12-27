@@ -1,8 +1,21 @@
 import { useMemo, useState } from 'react';
 import { computeStudyAnalytics } from '../../core/analytics/analytics';
+import { buildMonthlyStudyCalendar, toLocalDateKey } from '../../core/analytics/calendar';
 import { CATEGORY_LABELS, LEVEL_LABELS } from '../../core/scenarios/scenarios';
 import { useApp } from '../context/appContextStore';
-import { ClockIcon, SparklesIcon, TrashIcon } from '../components/Icons';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  SparklesIcon,
+  TrashIcon,
+} from '../components/Icons';
+
+type HistoryScreenProps = {
+  onStartReview?: () => void;
+};
+
+const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
 
 function formatDate(ts: number): string {
   const date = new Date(ts);
@@ -13,16 +26,39 @@ function formatDate(ts: number): string {
   return `${month}/${day} ${hours}:${mins}`;
 }
 
-export function HistoryScreen() {
+export function HistoryScreen({ onStartReview }: HistoryScreenProps) {
   const { sessions, phrases, removeSession } = useApp();
   const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'sessions'>('dashboard');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
+  const [viewMonth, setViewMonth] = useState(() => {
+    const d = new Date(now);
+    return { year: d.getFullYear(), monthIndex: d.getMonth() };
+  });
+  const [selectedDateKey, setSelectedDateKey] = useState(() => toLocalDateKey(now));
 
   const analytics = useMemo(
     () => computeStudyAnalytics(sessions, phrases, now),
     [sessions, phrases, now]
   );
+
+  const calendar = useMemo(
+    () =>
+      buildMonthlyStudyCalendar(sessions, phrases, viewMonth.year, viewMonth.monthIndex, now),
+    [sessions, phrases, viewMonth.year, viewMonth.monthIndex, now]
+  );
+
+  const selectedDay =
+    calendar.days.find((d) => d.dateKey === selectedDateKey) ??
+    calendar.days.find((d) => d.isToday) ??
+    calendar.days[0];
+
+  const shiftMonth = (delta: number) => {
+    setViewMonth((prev) => {
+      const next = new Date(prev.year, prev.monthIndex + delta, 1);
+      return { year: next.getFullYear(), monthIndex: next.getMonth() };
+    });
+  };
 
   const maxWeeklyTurns = Math.max(1, ...analytics.weeklyTrend.map((w) => w.turns));
   const { memoryBreakdown } = analytics;
@@ -82,6 +118,140 @@ export function HistoryScreen() {
               </strong>
               <span className="stat-tile__label">平均記憶保持</span>
             </div>
+          </section>
+
+          {/* In-App Monthly Learning & FSRS Review Calendar */}
+          <section className="dashboard-card" aria-label="月間学習・復習カレンダー">
+            <div className="calendar-header">
+              <button
+                id="cal-prev-month"
+                type="button"
+                className="icon-btn"
+                style={{ width: 32, height: 32 }}
+                aria-label="前の月へ"
+                onClick={() => shiftMonth(-1)}
+              >
+                <ChevronLeftIcon size={16} />
+              </button>
+              <h2 className="dashboard-card__title" id="cal-month-label">
+                {calendar.monthLabelJa}
+              </h2>
+              <button
+                id="cal-next-month"
+                type="button"
+                className="icon-btn"
+                style={{ width: 32, height: 32 }}
+                aria-label="次の月へ"
+                onClick={() => shiftMonth(1)}
+              >
+                <ChevronRightIcon size={16} />
+              </button>
+            </div>
+
+            <div className="calendar-weekdays" aria-hidden="true">
+              {WEEKDAYS_JA.map((w) => (
+                <span key={w}>{w}</span>
+              ))}
+            </div>
+
+            <div className="calendar-grid" role="grid" aria-label={calendar.monthLabelJa}>
+              {Array.from({ length: calendar.leadingBlanks }).map((_, idx) => (
+                <span key={`blank-${idx}`} className="calendar-blank" aria-hidden="true" />
+              ))}
+              {calendar.days.map((cell) => {
+                const isSelected = selectedDay?.dateKey === cell.dateKey;
+                const hasStudied = cell.sessionCount > 0 || cell.reviewedCount > 0;
+                const hasDue = cell.duePhraseCount > 0;
+                return (
+                  <button
+                    key={cell.dateKey}
+                    id={`cal-day-${cell.dateKey}`}
+                    type="button"
+                    className={[
+                      'calendar-day',
+                      hasStudied ? 'calendar-day--studied' : '',
+                      cell.isToday ? 'calendar-day--today' : '',
+                      isSelected ? 'calendar-day--selected' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    aria-pressed={isSelected}
+                    aria-label={`${cell.day}日 ${hasStudied ? `学習${cell.studiedMinutes}分` : '学習なし'} ${hasDue ? `復習予定${cell.duePhraseCount}件` : ''}`}
+                    onClick={() => setSelectedDateKey(cell.dateKey)}
+                  >
+                    <span>{cell.day}</span>
+                    <span className="calendar-dots" aria-hidden="true">
+                      {hasStudied && <i className="calendar-dot calendar-dot--study" />}
+                      {hasDue && <i className="calendar-dot calendar-dot--due" />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="memory-legend" style={{ justifyContent: 'flex-end', fontSize: 11 }}>
+              <span>
+                <i className="calendar-dot calendar-dot--study" />
+                学習済み
+              </span>
+              <span>
+                <i className="calendar-dot calendar-dot--due" />
+                復習予定
+              </span>
+            </div>
+
+            {selectedDay && (
+              <div className="calendar-day-detail">
+                <div className="row-between">
+                  <strong style={{ fontSize: 12.5 }}>
+                    {selectedDay.dateKey}
+                    {selectedDay.isToday ? '（今日）' : ''}
+                  </strong>
+                  <span style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}>
+                    {selectedDay.studiedMinutes > 0
+                      ? `学習 ${selectedDay.studiedMinutes}分（会話${selectedDay.sessionCount}・復習${selectedDay.reviewedCount}）`
+                      : '学習記録なし'}
+                  </span>
+                </div>
+
+                {selectedDay.duePhraseCount > 0 ? (
+                  <div className="stack-sm" style={{ marginTop: 6 }}>
+                    <p style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--accent-coral)' }}>
+                      FSRS 復習予定 {selectedDay.duePhraseCount} 件
+                    </p>
+                    {selectedDay.duePhrases.slice(0, 5).map((p) => (
+                      <div key={p.id} className="calendar-due-item">
+                        <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700 }}>
+                          {p.english}
+                        </span>
+                        <span style={{ fontSize: 11, color: 'var(--ink-secondary)' }}>
+                          {p.japanese}
+                        </span>
+                      </div>
+                    ))}
+                    {selectedDay.duePhraseCount > 5 && (
+                      <p style={{ fontSize: 11, color: 'var(--ink-tertiary)' }}>
+                        ほか {selectedDay.duePhraseCount - 5} 件
+                      </p>
+                    )}
+                    {selectedDay.isToday && onStartReview && (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ minHeight: 38, fontSize: 13, marginTop: 2 }}
+                        onClick={onStartReview}
+                      >
+                        今すぐ3分復習
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p style={{ fontSize: 11.5, color: 'var(--ink-tertiary)', marginTop: 4 }}>
+                    この日の復習予定はありません。
+                  </p>
+                )}
+              </div>
+            )}
           </section>
 
           {/* 12-week Heatmap */}

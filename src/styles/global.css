@@ -2106,26 +2106,177 @@ p {
   box-shadow: 0 0 0 2px var(--accent-coral);
 }
 
-.reminder-toggle-btn {
-  margin-top: 2px;
-  align-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  padding: 4px 10px;
-  border-radius: var(--radius-pill);
-}
-
-.reminder-drawer {
+/* In-App Daily Goal Tracker */
+.goal-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  padding: 11px 13px;
+  margin-bottom: 12px;
+  box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
+}
+
+.goal-card__heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.goal-card__text {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.goal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.goal-badge--done {
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+  border: 1px solid var(--coach-border);
+}
+
+.goal-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.goal-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent-coral);
+  transition: width 0.25s var(--ease-out);
+}
+
+.goal-progress-fill--done {
+  background: var(--coach-ink);
+}
+
+.goal-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+}
+
+/* In-App Monthly Learning & FSRS Review Calendar */
+.calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-tertiary);
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.calendar-blank {
+  aspect-ratio: 1 / 1;
+}
+
+.calendar-day {
+  aspect-ratio: 1 / 1;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  background: var(--bg-canvas);
+  border: 1px solid transparent;
+  padding: 2px;
+  transition: background 0.14s var(--ease-out), border-color 0.14s var(--ease-out);
+}
+
+.calendar-day--studied {
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+}
+
+.calendar-day--today {
+  border-color: var(--accent-coral);
+  font-weight: 800;
+}
+
+.calendar-day--selected {
+  border-color: var(--ink-primary);
+  box-shadow: 0 0 0 1px var(--ink-primary);
+}
+
+.calendar-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 5px;
+}
+
+.calendar-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.calendar-dot--study {
+  background: var(--coach-ink);
+}
+
+.calendar-dot--due {
+  background: var(--accent-coral);
+}
+
+.calendar-day-detail {
+  background: var(--bg-canvas);
+  border: 1px solid var(--line-soft);
   border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.72);
+  padding: 10px 12px;
+}
+
+.calendar-due-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-surface);
   border: 1px solid var(--line-soft);
 }
 

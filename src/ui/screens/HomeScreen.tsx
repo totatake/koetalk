@@ -1,10 +1,7 @@
 import { useState } from 'react';
+import { computeTodayGoalProgress } from '../../core/analytics/calendar';
 import { calculateRetrievability } from '../../core/phrasebook/fsrs';
 import { countDuePhrases } from '../../core/phrasebook/phrasebook';
-import {
-  buildDailyReviewIcs,
-  buildGoogleCalendarUrl,
-} from '../../core/reminder/calendarReminder';
 import {
   CATEGORY_LABELS,
   LEVEL_LABELS,
@@ -12,7 +9,7 @@ import {
 } from '../../core/scenarios/scenarios';
 import type { DifficultyLevel, Scenario, ScenarioCategory } from '../../core/types';
 import { useApp } from '../context/appContextStore';
-import { ChevronRightIcon, ClockIcon, SparklesIcon } from '../components/Icons';
+import { CheckIcon, ChevronRightIcon, ClockIcon, SparklesIcon } from '../components/Icons';
 
 type HomeScreenProps = {
   onStartWarmup: (scenario: Scenario) => void;
@@ -20,6 +17,8 @@ type HomeScreenProps = {
   onStartReview: () => void;
   onOpenSettings: () => void;
 };
+
+const GOAL_PRESETS = [3, 5, 10, 15];
 
 const CATEGORY_TABS: Array<{ id: ScenarioCategory | 'all'; label: string }> = [
   { id: 'daily', label: CATEGORY_LABELS.daily },
@@ -42,13 +41,14 @@ export function HomeScreen({
   onStartReview,
   onOpenSettings,
 }: HomeScreenProps) {
-  const { phrases, settings, isLiveMode, providerLabel, seedSamplePhrases, updateSettings, player } = useApp();
+  const { phrases, sessions, settings, isLiveMode, providerLabel, seedSamplePhrases, updateSettings, player } = useApp();
   const [selectedCategory, setSelectedCategory] = useState<ScenarioCategory | 'all'>('daily');
   const [selectedLevel, setSelectedLevel] = useState<DifficultyLevel | 'all'>('all');
-  const [reminderOpen, setReminderOpen] = useState(false);
+  const [goalEditorOpen, setGoalEditorOpen] = useState(false);
   const [now] = useState(() => Date.now());
 
   const dueCount = countDuePhrases(phrases, now);
+  const goalProgress = computeTodayGoalProgress(sessions, phrases, settings.dailyGoalMinutes, now);
   const avgRetentionPct =
     phrases.length > 0
       ? Math.round(
@@ -76,27 +76,6 @@ export function HomeScreen({
     await seedSamplePhrases();
     onStartReview();
   };
-
-  const handleDownloadIcs = () => {
-    const ics = buildDailyReviewIcs({
-      timeHHMM: settings.reminderTime,
-      appUrl: window.location.origin + window.location.pathname,
-    });
-    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'koetalk-daily-review.ics';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  };
-
-  const googleCalendarUrl = buildGoogleCalendarUrl({
-    timeHHMM: settings.reminderTime,
-    appUrl: typeof window !== 'undefined' ? window.location.origin + window.location.pathname : undefined,
-  });
 
   return (
     <main className="screen-scroll screen-scroll--with-nav">
@@ -126,6 +105,78 @@ export function HomeScreen({
           {providerLabel}
         </button>
       </header>
+
+      {/* In-App Daily Goal Tracker */}
+      <section className="goal-card" aria-label="今日の学習目標">
+        <div className="row-between" style={{ gap: 8 }}>
+          <div className="goal-card__heading">
+            {goalProgress.achieved ? (
+              <span className="goal-badge goal-badge--done">
+                <CheckIcon size={12} />
+                目標達成！
+              </span>
+            ) : (
+              <span className="goal-badge">
+                <ClockIcon size={12} />
+                目標 {settings.reminderTime}
+              </span>
+            )}
+            <strong className="goal-card__text">
+              今日の学習 {goalProgress.todayMinutes} / {goalProgress.goalMinutes} 分
+            </strong>
+          </div>
+          <button
+            id="home-goal-toggle-btn"
+            type="button"
+            className="btn-text"
+            aria-expanded={goalEditorOpen}
+            onClick={() => setGoalEditorOpen((open) => !open)}
+            style={{ fontSize: 11.5, color: 'var(--ink-secondary)' }}
+          >
+            {goalEditorOpen ? '閉じる' : '目標変更'}
+          </button>
+        </div>
+
+        <div className="goal-progress-track" role="progressbar" aria-valuenow={goalProgress.progressPct} aria-valuemin={0} aria-valuemax={100}>
+          <div
+            className={`goal-progress-fill ${goalProgress.achieved ? 'goal-progress-fill--done' : ''}`}
+            style={{ width: `${goalProgress.progressPct}%` }}
+          />
+        </div>
+
+        {goalEditorOpen && (
+          <div className="goal-editor">
+            <div className="segmented-control segmented-control--4">
+              {GOAL_PRESETS.map((mins) => (
+                <button
+                  key={mins}
+                  id={`home-goal-preset-${mins}`}
+                  type="button"
+                  className={`segmented-control__item ${
+                    settings.dailyGoalMinutes === mins ? 'segmented-control__item--active' : ''
+                  }`}
+                  onClick={() => void updateSettings({ dailyGoalMinutes: mins })}
+                >
+                  {mins}分
+                </button>
+              ))}
+            </div>
+            <div className="row-between" style={{ gap: 8 }}>
+              <label htmlFor="home-goal-time" className="field-label" style={{ margin: 0 }}>
+                目標学習時刻（アプリ内目安）
+              </label>
+              <input
+                id="home-goal-time"
+                type="time"
+                className="field-input"
+                style={{ width: 'auto', minHeight: 34, padding: '4px 10px' }}
+                value={settings.reminderTime}
+                onChange={(e) => void updateSettings({ reminderTime: e.target.value })}
+              />
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Step 3 Quick Review Launch Card */}
       {phrases.length > 0 ? (
@@ -161,56 +212,6 @@ export function HomeScreen({
             <SparklesIcon size={17} />
             3分復習をはじめる
           </button>
-
-          <button
-            id="home-reminder-toggle-btn"
-            type="button"
-            className="reminder-toggle-btn"
-            aria-expanded={reminderOpen}
-            onClick={() => setReminderOpen((open) => !open)}
-          >
-            <ClockIcon size={13} />
-            毎日リマインド（カレンダー登録） {reminderOpen ? '▲' : '▼'}
-          </button>
-
-          {reminderOpen && (
-            <div className="reminder-drawer">
-              <div className="row-between" style={{ gap: 8 }}>
-                <label htmlFor="home-reminder-time" className="field-label" style={{ margin: 0 }}>
-                  復習時刻
-                </label>
-                <input
-                  id="home-reminder-time"
-                  type="time"
-                  className="field-input"
-                  style={{ width: 'auto', minHeight: 34, padding: '4px 10px' }}
-                  value={settings.reminderTime}
-                  onChange={(e) => void updateSettings({ reminderTime: e.target.value })}
-                />
-              </div>
-              <div className="review-btn-pair">
-                <a
-                  id="home-gcal-link"
-                  href={googleCalendarUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-secondary"
-                  style={{ textDecoration: 'none', textAlign: 'center', fontSize: 12.5, padding: '8px 10px' }}
-                >
-                  Googleカレンダー登録
-                </a>
-                <button
-                  id="home-download-ics-btn"
-                  type="button"
-                  className="btn-secondary"
-                  style={{ fontSize: 12.5, padding: '8px 10px' }}
-                  onClick={handleDownloadIcs}
-                >
-                  .ics を保存
-                </button>
-              </div>
-            </div>
-          )}
         </section>
       ) : (
         <section className="review-hero review-hero--sage" aria-label="3分復習の体験">

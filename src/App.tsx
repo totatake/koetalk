@@ -56,7 +56,9 @@ function AppShell() {
           <PhrasebookScreen onStartReview={() => setView({ kind: 'review' })} />
         )}
 
-        {view.kind === 'tab' && view.tab === 'history' && <HistoryScreen />}
+        {view.kind === 'tab' && view.tab === 'history' && (
+          <HistoryScreen onStartReview={() => setView({ kind: 'review' })} />
+        )}
 
         {view.kind === 'tab' && view.tab === 'settings' && <SettingsScreen />}
 
