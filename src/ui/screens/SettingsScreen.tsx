@@ -7,7 +7,7 @@ import {
   sanitizeApiKey,
   testGeminiConnection,
 } from '../../core/gemini/client';
-import type { AiProviderId, CustomAudioMode } from '../../core/types';
+import type { AiProviderId, CustomAudioMode, DriveSyncScope } from '../../core/types';
 import { useApp } from '../context/appContextStore';
 import { EyeIcon, EyeOffIcon, TrashIcon } from '../components/Icons';
 
@@ -50,6 +50,7 @@ export function SettingsScreen() {
     updateSettings,
     exportBackupJson,
     importBackupData,
+    syncWithDrive,
     clearLocalStudyData,
   } = useApp();
 
@@ -65,11 +66,49 @@ export function SettingsScreen() {
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
   const [savedBanner, setSavedBanner] = useState(false);
 
+  const [driveClientIdDraft, setDriveClientIdDraft] = useState(settings.googleDriveClientId);
+  const [driveSyncing, setDriveSyncing] = useState(false);
+  const [driveFeedback, setDriveFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+
   const [backupFeedback, setBackupFeedback] = useState<{ ok: boolean; message: string } | null>(
     null
   );
   const [confirmClear, setConfirmClear] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleSaveDriveClientId = async () => {
+    await updateSettings({ googleDriveClientId: driveClientIdDraft.trim() });
+    setDriveFeedback({ ok: true, message: 'OAuthクライアントIDを端末に保存しました。' });
+  };
+
+  const handleDriveSync = async () => {
+    const cleaned = driveClientIdDraft.trim();
+    if (!cleaned) {
+      setDriveFeedback({ ok: false, message: '先にGoogle OAuthクライアントIDを入力してください。' });
+      return;
+    }
+    if (cleaned !== settings.googleDriveClientId) {
+      await updateSettings({ googleDriveClientId: cleaned });
+    }
+    setDriveSyncing(true);
+    setDriveFeedback(null);
+    try {
+      const res = await syncWithDrive();
+      setDriveFeedback({
+        ok: true,
+        message: res.createdRemote
+          ? 'Google Driveに初回同期ファイルを作成しました（APIキー除外）。'
+          : `同期完了：フレーズ +${res.addedPhrases}件（更新${res.updatedPhrases}件）・履歴 +${res.addedSessions}件`,
+      });
+    } catch (err) {
+      setDriveFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Google Drive同期に失敗しました。',
+      });
+    } finally {
+      setDriveSyncing(false);
+    }
+  };
 
   const flashSaved = () => {
     setSavedBanner(true);
@@ -702,6 +741,101 @@ export function SettingsScreen() {
             </div>
           )}
         </div>
+      </section>
+
+      {/* Google Drive Sync (Local-First) */}
+      <section className="settings-group" aria-label="Google Drive同期">
+        <h2 className="settings-group__title">Google Drive 同期（ローカル優先）</h2>
+
+        <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
+          普段の読み書きは高速なローカル保存（IndexedDB）のまま、必要なときだけ自分のGoogle Driveと差分マージ同期します。
+          {settings.lastDriveSyncAt && (
+            <>
+              <br />
+              最終同期: <strong>{new Date(settings.lastDriveSyncAt).toLocaleString('ja-JP')}</strong>
+            </>
+          )}
+        </p>
+
+        <div>
+          <label htmlFor="drive-client-id-input" className="field-label">
+            Google OAuth クライアントID
+          </label>
+          <input
+            id="drive-client-id-input"
+            type="text"
+            className="field-input"
+            placeholder="xxxxx.apps.googleusercontent.com"
+            value={driveClientIdDraft}
+            onChange={(e) => setDriveClientIdDraft(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+
+        <div>
+          <label htmlFor="drive-scope-select" className="field-label">
+            保存範囲（最小権限スコープ）
+          </label>
+          <select
+            id="drive-scope-select"
+            className="field-select"
+            value={settings.driveSyncScope}
+            onChange={(e) =>
+              void updateSettings({ driveSyncScope: e.target.value as DriveSyncScope })
+            }
+          >
+            <option value="appdata">アプリ専用領域（drive.appdata・非表示・推奨）</option>
+            <option value="file">マイドライブに専用ファイル作成（drive.file）</option>
+          </select>
+        </div>
+
+        <div className="review-btn-pair">
+          <button
+            id="drive-save-client-id-btn"
+            type="button"
+            className="btn-secondary"
+            onClick={() => void handleSaveDriveClientId()}
+          >
+            IDを保存
+          </button>
+          <button
+            id="drive-sync-now-btn"
+            type="button"
+            className="btn-sage"
+            disabled={driveSyncing || !driveClientIdDraft.trim()}
+            onClick={() => void handleDriveSync()}
+          >
+            {driveSyncing ? '同期中...' : '今すぐ同期'}
+          </button>
+        </div>
+
+        {driveFeedback && (
+          <div
+            className={`alert-box ${driveFeedback.ok ? 'alert-box--ok' : 'alert-box--err'}`}
+            role={driveFeedback.ok ? 'status' : 'alert'}
+          >
+            {driveFeedback.message}
+          </div>
+        )}
+
+        <details className="settings-details">
+          <summary>初回セットアップ手順（3ステップ）</summary>
+          <ol className="field-helper" style={{ paddingLeft: 18, marginTop: 6, lineHeight: 1.55 }}>
+            <li>Google Cloud ConsoleでGoogle Drive APIを有効化</li>
+            <li>
+              OAuth同意画面（外部・テストユーザーに自分のみ登録）とWebクライアントIDを作成
+            </li>
+            <li>
+              「承認済みJavaScript生成元」に{' '}
+              <code>{typeof window !== 'undefined' ? window.location.origin : 'https://totatake.github.io'}</code>{' '}
+              を登録して上記に入力
+            </li>
+          </ol>
+          <p className="field-helper" style={{ marginTop: 4 }}>
+            ※各APIキー・アクセストークン・生音声はGoogle Driveへ一切送信されません。
+          </p>
+        </details>
       </section>
 
       {/* Audio & Input Settings */}

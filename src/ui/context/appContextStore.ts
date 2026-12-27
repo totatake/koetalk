@@ -29,6 +29,13 @@ export type AppContextValue = {
   importBackupData: (
     backup: KoeTalkBackupV1
   ) => Promise<{ addedPhrases: number; addedSessions: number }>;
+  syncWithDrive: () => Promise<{
+    addedPhrases: number;
+    updatedPhrases: number;
+    addedSessions: number;
+    createdRemote: boolean;
+    syncedAt: string;
+  }>;
   clearLocalStudyData: () => Promise<void>;
 };
 

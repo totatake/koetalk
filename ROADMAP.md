@@ -60,7 +60,7 @@ IndexedDB に蓄積された `SessionRecord`・`PhraseItem`・`PronunciationIssu
 
 ---
 
-## Phase 3：Google Drive 同期（ローカル優先・個人 Drive バックアップ）
+## Phase 3：Google Drive 同期（ローカル優先・個人 Drive バックアップ）（実装済み）
 
 `Storage` ポートと既存の JSON バックアップ機能（`src/core/backup/backup.ts`）を土台に、複数端末（スマホ／PC）間の同期を実現します。
 

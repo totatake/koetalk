@@ -13,6 +13,8 @@ export const SECRET_SETTING_KEYS = [
   'openaiApiKey',
   'customApiKey',
   'claudeApiKey',
+  'googleDriveClientId',
+  'lastDriveSyncAt',
 ] as const;
 
 export type BackupPreferences = Omit<AppSettings, (typeof SECRET_SETTING_KEYS)[number]>;
@@ -88,6 +90,7 @@ function pickPreferences(raw: unknown): BackupPreferences {
       typeof src.claudeModel === 'string' && src.claudeModel.trim()
         ? src.claudeModel.trim()
         : 'claude-sonnet-4-20250514',
+    driveSyncScope: src.driveSyncScope === 'file' ? 'file' : 'appdata',
     speechRate: clampedRate,
     showSubtitles: typeof src.showSubtitles === 'boolean' ? src.showSubtitles : true,
     showJapaneseTranslation:
@@ -237,12 +240,16 @@ export function createBackupPayload(
     openaiApiKey: _omitOpenAi,
     customApiKey: _omitCustom,
     claudeApiKey: _omitClaude,
+    googleDriveClientId: _omitDriveClientId,
+    lastDriveSyncAt: _omitLastDriveSync,
     ...safePreferences
   } = data.settings;
   void _omitGemini;
   void _omitOpenAi;
   void _omitCustom;
   void _omitClaude;
+  void _omitDriveClientId;
+  void _omitLastDriveSync;
 
   return {
     schema: 'koetalk-backup',
@@ -260,6 +267,7 @@ export function createBackupPayload(
       customSttBaseUrl: safePreferences.customSttBaseUrl,
       customSttModel: safePreferences.customSttModel,
       claudeModel: safePreferences.claudeModel,
+      driveSyncScope: safePreferences.driveSyncScope,
       speechRate: safePreferences.speechRate,
       showSubtitles: safePreferences.showSubtitles,
       showJapaneseTranslation: safePreferences.showJapaneseTranslation,

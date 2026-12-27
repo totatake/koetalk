@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { requestDriveAccessToken } from '../../adapters/web/GoogleIdentityAuth';
 import { IndexedDbStorage } from '../../adapters/web/IndexedDbStorage';
 import { WebPlayer } from '../../adapters/web/WebPlayer';
 import { WebRecorder } from '../../adapters/web/WebRecorder';
@@ -8,6 +9,7 @@ import {
   isProviderConfigured,
 } from '../../core/ai/clientFactory';
 import {
+  createBackupPayload,
   mergeRestoredPhrases,
   mergeRestoredSessions,
   serializeBackup,
@@ -17,6 +19,7 @@ import {
   DEFAULT_GEMINI_BASE_URL,
   type AiConversationClient,
 } from '../../core/gemini/client';
+import { getDriveScopeUrl, syncWithGoogleDrive } from '../../core/sync/driveSync';
 import { recordReviewOutcome, upsertPhrase } from '../../core/phrasebook/phrasebook';
 import { createSampleStarterPhrases } from '../../core/scenarios/scenarios';
 import {
@@ -219,6 +222,61 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [adapters]
   );
 
+  const syncWithDrive = useCallback(async () => {
+    const currentSettings = settingsRef.current;
+    const scope = currentSettings.driveSyncScope;
+    const accessToken = await requestDriveAccessToken(
+      currentSettings.googleDriveClientId,
+      getDriveScopeUrl(scope)
+    );
+
+    const localPayload = createBackupPayload({
+      phrases: phrasesRef.current,
+      sessions: sessionsRef.current,
+      settings: currentSettings,
+    });
+
+    const summary = await syncWithGoogleDrive({
+      accessToken,
+      scope,
+      localPayload,
+    });
+
+    for (const item of summary.mergedPayload.phrases) {
+      await adapters.storage.savePhrase(item);
+    }
+    for (const session of summary.mergedPayload.sessions) {
+      await adapters.storage.saveSession(session);
+    }
+
+    const mergedSettings: AppSettings = {
+      ...currentSettings,
+      ...summary.mergedPayload.preferences,
+      geminiApiKey: currentSettings.geminiApiKey,
+      openaiApiKey: currentSettings.openaiApiKey,
+      customApiKey: currentSettings.customApiKey,
+      claudeApiKey: currentSettings.claudeApiKey,
+      googleDriveClientId: currentSettings.googleDriveClientId,
+      lastDriveSyncAt: summary.syncedAt,
+    };
+    await adapters.storage.saveSettings(mergedSettings);
+
+    phrasesRef.current = summary.mergedPayload.phrases;
+    sessionsRef.current = summary.mergedPayload.sessions;
+    settingsRef.current = mergedSettings;
+    setPhrases(summary.mergedPayload.phrases);
+    setSessions(summary.mergedPayload.sessions);
+    setSettings(mergedSettings);
+
+    return {
+      addedPhrases: summary.addedPhrases,
+      updatedPhrases: summary.updatedPhrases,
+      addedSessions: summary.addedSessions,
+      createdRemote: summary.createdRemote,
+      syncedAt: summary.syncedAt,
+    };
+  }, [adapters]);
+
   const clearLocalStudyData = useCallback(async () => {
     const oldPhrases = phrasesRef.current;
     const oldSessions = sessionsRef.current;
@@ -254,6 +312,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateSettings,
       exportBackupJson,
       importBackupData,
+      syncWithDrive,
       clearLocalStudyData,
     }),
     [
@@ -274,6 +333,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateSettings,
       exportBackupJson,
       importBackupData,
+      syncWithDrive,
       clearLocalStudyData,
     ]
   );

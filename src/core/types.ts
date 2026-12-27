@@ -168,6 +168,8 @@ export type AiProviderId = 'gemini' | 'openai' | 'openai_compatible' | 'claude';
 
 export type CustomAudioMode = 'transcribe_then_chat' | 'native_audio';
 
+export type DriveSyncScope = 'appdata' | 'file';
+
 export type AppSettings = {
   aiProvider: AiProviderId;
   geminiApiKey: string;
@@ -182,6 +184,9 @@ export type AppSettings = {
   customSttModel: string;
   claudeApiKey: string;
   claudeModel: string;
+  googleDriveClientId: string;
+  driveSyncScope: DriveSyncScope;
+  lastDriveSyncAt: string | null;
   speechRate: number;
   showSubtitles: boolean;
   showJapaneseTranslation: boolean;
@@ -204,6 +209,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   customSttModel: 'whisper-1',
   claudeApiKey: '',
   claudeModel: 'claude-sonnet-4-20250514',
+  googleDriveClientId: '',
+  driveSyncScope: 'appdata',
+  lastDriveSyncAt: null,
   speechRate: 0.95,
   showSubtitles: true,
   showJapaneseTranslation: true,
