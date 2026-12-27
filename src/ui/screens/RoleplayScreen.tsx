@@ -2,10 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   applyTurnResponse,
   buildHistoryForAi,
+  commitPendingTurn,
   createInitialConversationState,
+  dismissRetryGuide,
   markConversationCompleted,
+  rewindLastUserTurn,
+  rewindToUserMessage,
   setConversationError,
   setConversationProcessing,
+  setRepeatPracticeMode,
   toSessionRecord,
   type ConversationState,
 } from '../../core/conversation/stateMachine';
@@ -21,9 +26,13 @@ import {
   ChevronLeftIcon,
   EyeIcon,
   EyeOffIcon,
+  RepeatIcon,
+  RotateCcwIcon,
   TranslateIcon,
+  VolumeIcon,
   XIcon,
 } from '../components/Icons';
+import { PendingTurnCard } from '../components/PendingTurnCard';
 import { PushToTalkButton } from '../components/PushToTalkButton';
 
 type RoleplayScreenProps = {
@@ -59,6 +68,7 @@ export function RoleplayScreen({
 
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<ConversationState>(state);
+  const generationRef = useRef(0);
 
   useEffect(() => {
     stateRef.current = state;
@@ -70,6 +80,12 @@ export function RoleplayScreen({
       setToastText((prev) => (prev === text ? null : prev));
     }, 2600);
   }, []);
+
+  const stopActiveAudioAndRecording = useCallback(() => {
+    player.stop();
+    void recorder.cancel();
+    speechRecognizer?.cancel();
+  }, [player, recorder, speechRecognizer]);
 
   // Auto-play opening message when autoPlayAiVoice is enabled.
   useEffect(() => {
@@ -84,12 +100,18 @@ export function RoleplayScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scenario.id]);
 
-  // Keep latest message in view.
+  // Keep latest message and practice cards in view.
   useEffect(() => {
     const el = timelineRef.current;
     if (!el) return;
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
-  }, [state.messages.length, state.isProcessing, state.activeCoachAdvice]);
+  }, [
+    state.messages.length,
+    state.isProcessing,
+    state.activeCoachAdvice,
+    state.pendingTurn,
+    state.retryGuide,
+  ]);
 
   const handleCycleSpeed = () => {
     const idx = SPEED_OPTIONS.findIndex((r) => Math.abs(r - settings.speechRate) < 0.03);
@@ -110,6 +132,7 @@ export function RoleplayScreen({
       const current = stateRef.current;
       if (current.isProcessing || current.phase === 'completed') return;
 
+      const turnGen = generationRef.current;
       player.stop();
       setState((prev) => setConversationProcessing(prev, true));
 
@@ -127,6 +150,8 @@ export function RoleplayScreen({
           pendingCoachTarget: pendingTarget,
         });
 
+        if (turnGen !== generationRef.current) return;
+
         let savedPhraseId: string | undefined;
         if (response.extractedPhrase) {
           const item = createPhraseFromExtracted(
@@ -135,6 +160,7 @@ export function RoleplayScreen({
             response.mode === 'coach' ? 'coach' : 'feedback'
           );
           const { saved, isNew } = await addOrUpdatePhrase(item);
+          if (turnGen !== generationRef.current) return;
           savedPhraseId = saved.id;
           showToast(
             isNew
@@ -154,13 +180,14 @@ export function RoleplayScreen({
         stateRef.current = nextState;
         setState(nextState);
 
-        if (settings.autoPlayAiVoice) {
+        if (settings.autoPlayAiVoice && !nextState.pendingTurn) {
           const speakLang = response.mode === 'coach' ? 'ja-JP' : 'en-US';
           void player.speakText(response.aiMessage, speakLang, {
             rate: response.mode === 'coach' ? 1.0 : settings.speechRate,
           });
         }
       } catch (err) {
+        if (turnGen !== generationRef.current) return;
         const message =
           err instanceof Error
             ? err.message
@@ -216,10 +243,91 @@ export function RoleplayScreen({
     [addOrUpdatePhrase, scenario, showToast]
   );
 
+  const handleToggleRepeatMode = useCallback(() => {
+    const current = stateRef.current;
+    if (current.isProcessing || current.phase === 'completed') return;
+    const enabling = !current.repeatPracticeMode;
+    const hadPending = current.repeatPracticeMode ? current.pendingTurn : null;
+    const nextState = setRepeatPracticeMode(current, enabling);
+    stateRef.current = nextState;
+    setState(nextState);
+
+    if (hadPending && settings.autoPlayAiVoice) {
+      void player.speakText(hadPending.assistantMessage.text, 'en-US', {
+        rate: settings.speechRate,
+      });
+    }
+
+    showToast(
+      enabling
+        ? '反復練習ON：発言しても次へ進まず、同じ場面を言い直せます'
+        : '反復練習OFF：会話が自動で進みます'
+    );
+  }, [player, settings.autoPlayAiVoice, settings.speechRate, showToast]);
+
+  const handleRetryFromMessage = useCallback(
+    (messageId: string) => {
+      if (stateRef.current.isProcessing) return;
+      generationRef.current += 1;
+      stopActiveAudioAndRecording();
+      const nextState = rewindToUserMessage(stateRef.current, messageId);
+      if (nextState === stateRef.current) return;
+      stateRef.current = nextState;
+      setState(nextState);
+      showToast('この場面に戻しました。もう一度話してみましょう！');
+    },
+    [showToast, stopActiveAudioAndRecording]
+  );
+
+  const handleRewindLastTurn = useCallback(() => {
+    if (stateRef.current.isProcessing) return;
+    generationRef.current += 1;
+    stopActiveAudioAndRecording();
+    const nextState = rewindLastUserTurn(stateRef.current);
+    if (nextState === stateRef.current) return;
+    stateRef.current = nextState;
+    setState(nextState);
+    showToast('直前の場面に戻しました。もう一度話してみましょう！');
+  }, [showToast, stopActiveAudioAndRecording]);
+
+  const handleAdvancePendingTurn = useCallback(() => {
+    const current = stateRef.current;
+    if (!current.pendingTurn || current.isProcessing) return;
+    const pending = current.pendingTurn;
+    const nextState = commitPendingTurn(current);
+    stateRef.current = nextState;
+    setState(nextState);
+    if (settings.autoPlayAiVoice) {
+      player.unlock?.();
+      void player.speakText(pending.assistantMessage.text, 'en-US', {
+        rate: settings.speechRate,
+      });
+    }
+  }, [player, settings.autoPlayAiVoice, settings.speechRate]);
+
+  const handleRestartScenario = useCallback(() => {
+    stopActiveAudioAndRecording();
+    generationRef.current += 1;
+    const reset = createInitialConversationState(scenario, Date.now(), {
+      repeatPracticeMode: stateRef.current.repeatPracticeMode,
+    });
+    stateRef.current = reset;
+    setState(reset);
+    setSessionSaved(false);
+    showToast('最初からやり直します');
+    if (settings.autoPlayAiVoice) {
+      player.unlock?.();
+      void player.speakText(scenario.openingMessageEn, 'en-US', {
+        rate: settings.speechRate,
+      });
+    }
+  }, [player, scenario, settings.autoPlayAiVoice, settings.speechRate, showToast, stopActiveAudioAndRecording]);
+
   const handleFinishSession = async () => {
-    player.stop();
-    await recorder.cancel();
+    stopActiveAudioAndRecording();
+    generationRef.current += 1;
     const completed = markConversationCompleted(stateRef.current);
+    stateRef.current = completed;
     setState(completed);
     if (completed.userTurnCount > 0 && !sessionSaved) {
       await saveCompletedSession(toSessionRecord(completed));
@@ -228,6 +336,8 @@ export function RoleplayScreen({
   };
 
   const isCoach = state.phase === 'coach';
+  const hasUserTurn = state.messages.some((msg) => msg.sender === 'user');
+  const latestPromptMessage = state.messages[state.messages.length - 1];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
@@ -297,6 +407,37 @@ export function RoleplayScreen({
         </button>
       </header>
 
+      <div className="roleplay-subbar" role="region" aria-label="言い直し・反復練習コントロール">
+        <button
+          id="toggle-repeat-mode-btn"
+          type="button"
+          className={`repeat-toggle-pill ${state.repeatPracticeMode ? 'repeat-toggle-pill--active' : ''}`}
+          onClick={handleToggleRepeatMode}
+          disabled={state.isProcessing || state.phase === 'completed'}
+          aria-pressed={state.repeatPracticeMode}
+        >
+          <RepeatIcon size={13} />
+          {state.repeatPracticeMode ? '反復練習 ON' : '反復練習 OFF'}
+        </button>
+
+        {hasUserTurn && !state.pendingTurn ? (
+          <button
+            id="roleplay-rewind-last-btn"
+            type="button"
+            className="subbar-rewind-btn"
+            onClick={handleRewindLastTurn}
+            disabled={state.isProcessing || state.phase === 'completed'}
+          >
+            <RotateCcwIcon size={12} />
+            直前を言い直す
+          </button>
+        ) : state.pendingTurn ? (
+          <span className="subbar-status">言い直し待機中</span>
+        ) : (
+          <span className="subbar-hint">話した後に言い直しできます</span>
+        )}
+      </div>
+
       {toastText && (
         <div className="toast" role="status" aria-live="polite">
           <CheckIcon size={14} style={{ color: '#6ee7b7' }} />
@@ -313,14 +454,142 @@ export function RoleplayScreen({
             showJapaneseTranslation={settings.showJapaneseTranslation}
             speechRate={settings.speechRate}
             savedPhraseIds={state.savedPhraseIds}
+            disableActions={state.isProcessing}
             onSpeak={handleSpeak}
             onPlayRecording={(audio) => {
               player.unlock?.();
               void player.play(audio);
             }}
             onSaveFeedbackPhrase={(fb) => void handleSaveFeedbackPhrase(fb)}
+            onRetryFromMessage={handleRetryFromMessage}
           />
         ))}
+
+        {state.pendingTurn && (
+          <PendingTurnCard
+            pendingTurn={state.pendingTurn}
+            savedPhraseIds={state.savedPhraseIds}
+            disabled={state.isProcessing}
+            onSpeak={handleSpeak}
+            onPlayRecording={(audio) => {
+              player.unlock?.();
+              void player.play(audio);
+            }}
+            onSaveFeedbackPhrase={(fb) => void handleSaveFeedbackPhrase(fb)}
+            onAdvance={handleAdvancePendingTurn}
+            onReplayPrompt={() => {
+              if (latestPromptMessage) {
+                handleSpeak(
+                  latestPromptMessage.text,
+                  latestPromptMessage.sender === 'coach' ? 'ja-JP' : 'en-US',
+                  latestPromptMessage.sender === 'coach' ? 1.0 : settings.speechRate
+                );
+              }
+            }}
+          />
+        )}
+
+        {state.retryGuide && !state.pendingTurn && (
+          <section
+            id="retry-guide-card"
+            className="retry-guide-card"
+            aria-label="言い直し練習ガイド"
+          >
+            <div className="retry-guide-card__head">
+              <span className="retry-guide-card__title">
+                <RotateCcwIcon size={13} />
+                言い直し練習（{state.retryGuide.attemptNumber}回目）
+              </span>
+              <button
+                id="retry-guide-dismiss-btn"
+                type="button"
+                className="retry-guide-card__dismiss"
+                onClick={() => {
+                  const next = dismissRetryGuide(stateRef.current);
+                  stateRef.current = next;
+                  setState(next);
+                }}
+                aria-label="言い直しガイドを閉じる"
+              >
+                <XIcon size={14} />
+              </button>
+            </div>
+
+            <div className="retry-guide-card__row">
+              <span className="retry-guide-card__label">前回</span>
+              <span>{state.retryGuide.previousAttempt}</span>
+              {typeof state.retryGuide.pronunciationScore === 'number' && (
+                <span className="retry-guide-card__score">
+                  発音 {state.retryGuide.pronunciationScore}点
+                </span>
+              )}
+            </div>
+
+            {state.retryGuide.targetExample && (
+              <div className="retry-guide-card__target">
+                <div className="row-between">
+                  <span className="retry-guide-card__label">お手本</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="btn-text"
+                      style={{ fontSize: 11.5 }}
+                      onClick={() =>
+                        handleSpeak(state.retryGuide!.targetExample!, 'en-US', settings.speechRate)
+                      }
+                    >
+                      <VolumeIcon size={13} />
+                      再生
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-text"
+                      style={{ fontSize: 11.5 }}
+                      onClick={() => handleSpeak(state.retryGuide!.targetExample!, 'en-US', 0.75)}
+                    >
+                      0.75x
+                    </button>
+                  </div>
+                </div>
+                <p className="retry-guide-card__target-text">{state.retryGuide.targetExample}</p>
+              </div>
+            )}
+
+            {state.retryGuide.tipJa && (
+              <p className="retry-guide-card__tip">{state.retryGuide.tipJa}</p>
+            )}
+
+            <div className="retry-guide-card__footer">
+              {latestPromptMessage && (
+                <button
+                  type="button"
+                  className="msg-audio-btn"
+                  onClick={() =>
+                    handleSpeak(
+                      latestPromptMessage.text,
+                      latestPromptMessage.sender === 'coach' ? 'ja-JP' : 'en-US',
+                      latestPromptMessage.sender === 'coach' ? 1.0 : settings.speechRate
+                    )
+                  }
+                >
+                  <VolumeIcon size={13} />
+                  相手のセリフをもう一度聞く
+                </button>
+              )}
+              {!state.repeatPracticeMode && (
+                <button
+                  id="retry-enable-repeat-btn"
+                  type="button"
+                  className="retry-enable-repeat-btn"
+                  onClick={handleToggleRepeatMode}
+                >
+                  <RepeatIcon size={12} />
+                  反復練習ON（次へ進まず連続練習）
+                </button>
+              )}
+            </div>
+          </section>
+        )}
 
         {isCoach && state.activeCoachAdvice && (
           <CoachPanel
@@ -427,6 +696,16 @@ export function RoleplayScreen({
                   保存した表現で3分復習する
                 </button>
               )}
+              <button
+                id="summary-restart-btn"
+                type="button"
+                className="btn-secondary"
+                style={{ width: '100%' }}
+                onClick={handleRestartScenario}
+              >
+                <RotateCcwIcon size={15} />
+                同じシーンを最初から練習する
+              </button>
               <button
                 id="summary-go-home-btn"
                 type="button"

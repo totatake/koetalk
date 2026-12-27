@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ChatMessage, GrammarFeedback } from '../../core/types';
-import { BookmarkIcon, CheckIcon, MicIcon, VolumeIcon } from './Icons';
+import { BookmarkIcon, CheckIcon, MicIcon, RotateCcwIcon, VolumeIcon } from './Icons';
 import { PronunciationCard } from './PronunciationCard';
 
 type ChatMessageItemProps = {
@@ -9,9 +9,11 @@ type ChatMessageItemProps = {
   showJapaneseTranslation: boolean;
   speechRate: number;
   savedPhraseIds: string[];
+  disableActions?: boolean;
   onSpeak: (text: string, lang: 'en-US' | 'ja-JP', rate?: number) => void;
   onPlayRecording?: (audio: { base64: string; mimeType: string }) => void;
   onSaveFeedbackPhrase: (feedback: GrammarFeedback) => void;
+  onRetryFromMessage?: (messageId: string) => void;
 };
 
 const LANG_LABELS: Record<'en' | 'ja' | 'mixed', string> = {
@@ -26,9 +28,11 @@ export function ChatMessageItem({
   showJapaneseTranslation,
   speechRate,
   savedPhraseIds,
+  disableActions = false,
   onSpeak,
   onPlayRecording,
   onSaveFeedbackPhrase,
+  onRetryFromMessage,
 }: ChatMessageItemProps) {
   const [revealed, setRevealed] = useState(false);
 
@@ -119,6 +123,21 @@ export function ChatMessageItem({
               <p className="feedback-card__alt">{fb.naturalAlternative}</p>
             )}
             <p className="feedback-card__desc">{fb.explanationJa}</p>
+          </div>
+        )}
+
+        {onRetryFromMessage && (
+          <div className="user-turn-actions">
+            <button
+              type="button"
+              className="retry-turn-btn"
+              data-retry-message-id={message.id}
+              disabled={disableActions}
+              onClick={() => onRetryFromMessage(message.id)}
+            >
+              <RotateCcwIcon size={12} />
+              この場面を言い直す
+            </button>
           </div>
         )}
       </div>

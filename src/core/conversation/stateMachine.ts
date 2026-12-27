@@ -11,6 +11,25 @@ import type { HistoryEntry } from '../gemini/client';
 
 export type ConversationPhase = 'roleplay' | 'coach' | 'completed';
 
+export type RetryGuide = {
+  anchorMessageId: string;
+  attemptNumber: number;
+  previousAttempt: string;
+  targetExample?: string;
+  tipJa?: string;
+  pronunciationScore?: number;
+};
+
+export type PendingTurn = {
+  anchorMessageId: string;
+  attemptCount: number;
+  previousPronunciationScore?: number;
+  userMessage: ChatMessage;
+  assistantMessage: ChatMessage;
+  nextSuggestedResponses: SuggestedResponse[];
+  savedPhraseId?: string;
+};
+
 export type ConversationState = {
   phase: ConversationPhase;
   scenario: Scenario;
@@ -18,6 +37,10 @@ export type ConversationState = {
   suggestedResponses: SuggestedResponse[];
   activeCoachAdvice: CoachAdvice | null;
   pendingExtractedPhrase: ExtractedPhrase | null;
+  repeatPracticeMode: boolean;
+  pendingTurn: PendingTurn | null;
+  retryGuide: RetryGuide | null;
+  retryCountsByAnchor: Record<string, number>;
   isProcessing: boolean;
   error: string | null;
   userTurnCount: number;
@@ -30,10 +53,28 @@ function makeMessageId(prefix: string, now: number): string {
   return `${prefix}-${now}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+function countTurns(messages: ChatMessage[]): { userTurnCount: number; coachHelpCount: number } {
+  return {
+    userTurnCount: messages.filter((msg) => msg.sender === 'user').length,
+    coachHelpCount: messages.filter((msg) => msg.sender === 'coach').length,
+  };
+}
+
+function appendUniqueId(ids: string[], id?: string): string[] {
+  if (!id || ids.includes(id)) return ids;
+  return [...ids, id];
+}
+
+export type InitialConversationOptions = {
+  repeatPracticeMode?: boolean;
+};
+
 export function createInitialConversationState(
   scenario: Scenario,
-  now = Date.now()
+  now = Date.now(),
+  options: InitialConversationOptions = {}
 ): ConversationState {
+  const initialHints = scenario.initialHints.slice(0, 3);
   const opening: ChatMessage = {
     id: makeMessageId('ai', now),
     sender: 'ai',
@@ -41,15 +82,20 @@ export function createInitialConversationState(
     japaneseTranslation: scenario.openingMessageJa,
     timestamp: now,
     mode: 'roleplay',
+    suggestedResponsesSnapshot: initialHints,
   };
 
   return {
     phase: 'roleplay',
     scenario,
     messages: [opening],
-    suggestedResponses: scenario.initialHints.slice(0, 3),
+    suggestedResponses: initialHints,
     activeCoachAdvice: null,
     pendingExtractedPhrase: null,
+    repeatPracticeMode: options.repeatPracticeMode ?? false,
+    pendingTurn: null,
+    retryGuide: null,
+    retryCountsByAnchor: {},
     isProcessing: false,
     error: null,
     userTurnCount: 0,
@@ -116,6 +162,10 @@ export function applyTurnResponse(
   };
 
   const enteringCoach = response.mode === 'coach';
+  const nextSuggestedResponses =
+    response.suggestedResponses.length > 0
+      ? response.suggestedResponses.slice(0, 3)
+      : state.suggestedResponses;
 
   const assistantMessage: ChatMessage = {
     id: makeMessageId(enteringCoach ? 'coach' : 'ai', now + 1),
@@ -126,39 +176,216 @@ export function applyTurnResponse(
     mode: enteringCoach ? 'coach' : 'roleplay',
     coachAdvice: enteringCoach ? response.coachAdvice ?? undefined : undefined,
     savedPhraseId,
+    suggestedResponsesSnapshot: nextSuggestedResponses,
   };
 
-  const savedPhraseIds =
-    savedPhraseId && !state.savedPhraseIds.includes(savedPhraseId)
-      ? [...state.savedPhraseIds, savedPhraseId]
-      : state.savedPhraseIds;
+  const savedPhraseIds = appendUniqueId(state.savedPhraseIds, savedPhraseId);
 
+  if (enteringCoach) {
+    const nextMessages = [...state.messages, userMessage, assistantMessage];
+    const counts = countTurns(nextMessages);
+    return {
+      ...state,
+      phase: 'coach',
+      messages: nextMessages,
+      suggestedResponses: nextSuggestedResponses,
+      activeCoachAdvice: response.coachAdvice ?? state.activeCoachAdvice,
+      pendingExtractedPhrase: response.extractedPhrase ?? state.pendingExtractedPhrase,
+      pendingTurn: null,
+      retryGuide: null,
+      isProcessing: false,
+      error: null,
+      userTurnCount: counts.userTurnCount,
+      coachHelpCount: counts.coachHelpCount,
+      savedPhraseIds,
+    };
+  }
+
+  if (state.repeatPracticeMode) {
+    const anchorMessageId = state.messages[state.messages.length - 1]?.id ?? 'root';
+    const isSamePendingAnchor = state.pendingTurn?.anchorMessageId === anchorMessageId;
+    const attemptCount = isSamePendingAnchor && state.pendingTurn
+      ? state.pendingTurn.attemptCount + 1
+      : 1;
+    const previousPronunciationScore = isSamePendingAnchor && state.pendingTurn
+      ? state.pendingTurn.userMessage.pronunciationFeedback?.score ??
+        state.pendingTurn.previousPronunciationScore
+      : state.retryGuide?.anchorMessageId === anchorMessageId
+        ? state.retryGuide.pronunciationScore
+        : undefined;
+
+    return {
+      ...state,
+      pendingTurn: {
+        anchorMessageId,
+        attemptCount,
+        previousPronunciationScore,
+        userMessage,
+        assistantMessage,
+        nextSuggestedResponses,
+        savedPhraseId,
+      },
+      retryGuide: null,
+      isProcessing: false,
+      error: null,
+      savedPhraseIds,
+    };
+  }
+
+  const nextMessages = [...state.messages, userMessage, assistantMessage];
+  const counts = countTurns(nextMessages);
   return {
     ...state,
-    phase: enteringCoach ? 'coach' : 'roleplay',
-    messages: [...state.messages, userMessage, assistantMessage],
-    suggestedResponses:
-      response.suggestedResponses.length > 0
-        ? response.suggestedResponses.slice(0, 3)
-        : state.suggestedResponses,
-    activeCoachAdvice: enteringCoach ? response.coachAdvice ?? state.activeCoachAdvice : null,
-    pendingExtractedPhrase: enteringCoach
-      ? response.extractedPhrase ?? state.pendingExtractedPhrase
-      : null,
+    phase: 'roleplay',
+    messages: nextMessages,
+    suggestedResponses: nextSuggestedResponses,
+    activeCoachAdvice: null,
+    pendingExtractedPhrase: null,
+    pendingTurn: null,
+    retryGuide: null,
     isProcessing: false,
     error: null,
-    userTurnCount: state.userTurnCount + 1,
-    coachHelpCount: state.coachHelpCount + (enteringCoach ? 1 : 0),
+    userTurnCount: counts.userTurnCount,
+    coachHelpCount: counts.coachHelpCount,
     savedPhraseIds,
   };
 }
 
-export function markConversationCompleted(state: ConversationState): ConversationState {
+export function commitPendingTurn(state: ConversationState): ConversationState {
+  if (!state.pendingTurn) return state;
+  const { userMessage, assistantMessage, nextSuggestedResponses, savedPhraseId } = state.pendingTurn;
+  const nextMessages = [...state.messages, userMessage, assistantMessage];
+  const counts = countTurns(nextMessages);
+
   return {
     ...state,
+    phase: 'roleplay',
+    messages: nextMessages,
+    suggestedResponses: nextSuggestedResponses,
+    activeCoachAdvice: null,
+    pendingExtractedPhrase: null,
+    pendingTurn: null,
+    retryGuide: null,
+    isProcessing: false,
+    error: null,
+    userTurnCount: counts.userTurnCount,
+    coachHelpCount: counts.coachHelpCount,
+    savedPhraseIds: appendUniqueId(state.savedPhraseIds, savedPhraseId),
+  };
+}
+
+export function discardPendingTurn(state: ConversationState): ConversationState {
+  if (!state.pendingTurn) return state;
+  return {
+    ...state,
+    pendingTurn: null,
+  };
+}
+
+export function setRepeatPracticeMode(
+  state: ConversationState,
+  enabled: boolean
+): ConversationState {
+  if (enabled === state.repeatPracticeMode) return state;
+  if (!enabled && state.pendingTurn) {
+    return {
+      ...commitPendingTurn(state),
+      repeatPracticeMode: false,
+    };
+  }
+  return {
+    ...state,
+    repeatPracticeMode: enabled,
+  };
+}
+
+export function rewindToUserMessage(
+  state: ConversationState,
+  userMessageId: string
+): ConversationState {
+  const idx = state.messages.findIndex(
+    (msg) => msg.id === userMessageId && msg.sender === 'user'
+  );
+  if (idx < 1) return state;
+
+  const targetUserMsg = state.messages[idx];
+  const followingMsg = state.messages[idx + 1];
+  const nextMessages = state.messages.slice(0, idx);
+  const anchorMsg = nextMessages[nextMessages.length - 1];
+  if (!anchorMsg) return state;
+
+  const isAnchorCoach = anchorMsg.sender === 'coach';
+  const suggestedResponses = anchorMsg.suggestedResponsesSnapshot?.length
+    ? anchorMsg.suggestedResponsesSnapshot.slice(0, 3)
+    : state.scenario.initialHints.slice(0, 3);
+
+  const attemptNumber = (state.retryCountsByAnchor[anchorMsg.id] ?? 0) + 1;
+  const targetExample =
+    targetUserMsg.grammarFeedback?.naturalAlternative ||
+    targetUserMsg.grammarFeedback?.corrected ||
+    (followingMsg?.sender === 'coach' ? followingMsg.coachAdvice?.naturalOption.english : undefined) ||
+    (isAnchorCoach ? anchorMsg.coachAdvice?.naturalOption.english : undefined) ||
+    undefined;
+
+  const tipJa =
+    targetUserMsg.grammarFeedback?.explanationJa ||
+    targetUserMsg.pronunciationFeedback?.summaryJa ||
+    (followingMsg?.sender === 'coach' ? followingMsg.coachAdvice?.explanation : undefined) ||
+    undefined;
+
+  const counts = countTurns(nextMessages);
+
+  return {
+    ...state,
+    phase: isAnchorCoach ? 'coach' : 'roleplay',
+    messages: nextMessages,
+    suggestedResponses,
+    activeCoachAdvice: isAnchorCoach ? anchorMsg.coachAdvice ?? null : null,
+    pendingExtractedPhrase: null,
+    pendingTurn: null,
+    isProcessing: false,
+    error: null,
+    userTurnCount: counts.userTurnCount,
+    coachHelpCount: counts.coachHelpCount,
+    retryGuide: {
+      anchorMessageId: anchorMsg.id,
+      attemptNumber,
+      previousAttempt: targetUserMsg.text,
+      targetExample,
+      tipJa,
+      pronunciationScore: targetUserMsg.pronunciationFeedback?.score,
+    },
+    retryCountsByAnchor: {
+      ...state.retryCountsByAnchor,
+      [anchorMsg.id]: attemptNumber,
+    },
+  };
+}
+
+export function rewindLastUserTurn(state: ConversationState): ConversationState {
+  for (let i = state.messages.length - 1; i >= 0; i -= 1) {
+    if (state.messages[i].sender === 'user') {
+      return rewindToUserMessage(state, state.messages[i].id);
+    }
+  }
+  return state;
+}
+
+export function dismissRetryGuide(state: ConversationState): ConversationState {
+  return {
+    ...state,
+    retryGuide: null,
+  };
+}
+
+export function markConversationCompleted(state: ConversationState): ConversationState {
+  const base = state.pendingTurn ? commitPendingTurn(state) : state;
+  return {
+    ...base,
     phase: 'completed',
     isProcessing: false,
     error: null,
+    retryGuide: null,
   };
 }
 
@@ -166,11 +393,16 @@ export function toSessionRecord(
   state: ConversationState,
   endedAt = Date.now()
 ): SessionRecord {
-  // Strip raw audio blobs before persisting to IndexedDB / backups to keep local storage light.
+  // Strip raw audio blobs and transient UI snapshots before persisting to keep local storage light.
   const persistedMessages: ChatMessage[] = state.messages.map((msg) => {
-    if (!msg.recordedAudio) return msg;
-    const { recordedAudio: _omitAudio, ...rest } = msg;
+    if (!msg.recordedAudio && !msg.suggestedResponsesSnapshot) return msg;
+    const {
+      recordedAudio: _omitAudio,
+      suggestedResponsesSnapshot: _omitSnapshot,
+      ...rest
+    } = msg;
     void _omitAudio;
+    void _omitSnapshot;
     return rest;
   });
 

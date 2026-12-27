@@ -117,6 +117,7 @@ export type ChatMessage = {
   coachAdvice?: CoachAdvice;
   savedPhraseId?: string;
   recordedAudio?: { base64: string; mimeType: string };
+  suggestedResponsesSnapshot?: SuggestedResponse[];
 };
 
 export type ReviewRating = 1 | 2 | 3 | 4;

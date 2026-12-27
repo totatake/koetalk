@@ -2533,4 +2533,385 @@ p {
   color: var(--ink-primary);
 }
 
+/* Roleplay Retry & Repeat Practice Controls */
+.roleplay-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--line-soft);
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.repeat-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-strong);
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.15s var(--ease-out), border-color 0.15s var(--ease-out),
+    color 0.15s var(--ease-out);
+}
+
+.repeat-toggle-pill:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.repeat-toggle-pill--active {
+  background: var(--coach-bg);
+  border-color: var(--coach-border);
+  color: var(--coach-ink);
+}
+
+.repeat-toggle-pill--active:hover:not(:disabled) {
+  background: var(--coach-soft);
+  color: var(--coach-ink);
+}
+
+.subbar-rewind-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-coral);
+  background: var(--accent-coral-soft);
+  border: 1px solid var(--accent-coral-border);
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.14s var(--ease-out);
+}
+
+.subbar-rewind-btn:hover:not(:disabled) {
+  background: #f8e2d8;
+}
+
+.subbar-hint {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.subbar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--coach-ink);
+  background: var(--coach-bg);
+  border: 1px solid var(--coach-border);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.user-turn-actions {
+  display: flex;
+  justify-content: flex-end;
+  max-width: 92%;
+}
+
+.retry-turn-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.14s var(--ease-out), border-color 0.14s var(--ease-out),
+    color 0.14s var(--ease-out);
+}
+
+.retry-turn-btn:hover:not(:disabled) {
+  border-color: var(--accent-coral-border);
+  background: var(--accent-coral-soft);
+  color: var(--accent-coral);
+}
+
+.retry-guide-card {
+  background: #fff9f5;
+  border: 1px solid var(--accent-coral-border);
+  border-radius: var(--radius-lg);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-xs);
+  animation: fadeSlideUp 0.22s var(--ease-out);
+}
+
+.retry-guide-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.retry-guide-card__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent-coral);
+}
+
+.retry-guide-card__dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--ink-tertiary);
+}
+
+.retry-guide-card__dismiss:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ink-primary);
+}
+
+.retry-guide-card__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-secondary);
+}
+
+.retry-guide-card__label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ink-tertiary);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-pill);
+  padding: 1px 7px;
+  flex-shrink: 0;
+}
+
+.retry-guide-card__score {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent-coral);
+  background: var(--accent-coral-soft);
+  border-radius: var(--radius-pill);
+  padding: 2px 7px;
+  flex-shrink: 0;
+}
+
+.retry-guide-card__target {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.retry-guide-card__target-text {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.4;
+}
+
+.retry-guide-card__tip {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+}
+
+.retry-guide-card__footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.retry-enable-repeat-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--coach-ink);
+  background: var(--coach-bg);
+  border: 1px solid var(--coach-border);
+  white-space: nowrap;
+}
+
+.retry-enable-repeat-btn:hover:not(:disabled) {
+  background: var(--coach-soft);
+}
+
+.pending-turn-card {
+  background: var(--coach-bg);
+  border: 1.5px solid var(--coach-border);
+  border-radius: var(--radius-lg);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: var(--shadow-xs);
+  animation: fadeSlideUp 0.24s var(--ease-out);
+}
+
+.pending-turn-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pending-turn-card__badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pending-turn-card__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--coach-ink);
+  color: var(--ink-inverse);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pending-turn-card__score-diff {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--coach-border);
+  color: var(--coach-ink);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pending-turn-card__utterance {
+  background: var(--bg-surface);
+  border: 1px solid var(--coach-border);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pending-turn-card__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-tertiary);
+}
+
+.pending-turn-card__text {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.pending-turn-card__feedback {
+  max-width: 100%;
+  width: 100%;
+}
+
+.pending-turn-card__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.pending-turn-card__hint {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--coach-ink);
+}
+
+.pending-turn-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pending-turn-card__advance-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-coral);
+  color: var(--ink-inverse);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: var(--shadow-xs);
+  white-space: nowrap;
+  margin-left: auto;
+  transition: background 0.14s var(--ease-out), transform 0.12s var(--ease-out);
+}
+
+.pending-turn-card__advance-btn:hover:not(:disabled) {
+  background: #c4462a;
+}
+
+.pending-turn-card__advance-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+
 
