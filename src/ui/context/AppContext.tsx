@@ -13,6 +13,7 @@ import {
 import { AiTtsSynthesizer, resolveAiTtsConfig } from '../../core/ai/ttsSynthesizer';
 import {
   createBackupPayload,
+  mergeRestoredCustomScenarios,
   mergeRestoredPhrases,
   mergeRestoredSessions,
   serializeBackup,
@@ -30,6 +31,7 @@ import {
   type AppSettings,
   type PhraseItem,
   type ReviewRating,
+  type Scenario,
   type SessionRecord,
 } from '../../core/types';
 import { AppContext, type AppContextValue } from './appContextStore';
@@ -50,10 +52,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [isReady, setIsReady] = useState(false);
   const [phrases, setPhrases] = useState<PhraseItem[]>([]);
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
+  const [customScenarios, setCustomScenarios] = useState<Scenario[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
   const phrasesRef = useRef<PhraseItem[]>(phrases);
   const sessionsRef = useRef<SessionRecord[]>(sessions);
+  const customScenariosRef = useRef<Scenario[]>(customScenarios);
   const settingsRef = useRef<AppSettings>(settings);
 
   useEffect(() => {
@@ -65,6 +69,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [sessions]);
 
   useEffect(() => {
+    customScenariosRef.current = customScenarios;
+  }, [customScenarios]);
+
+  useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
 
@@ -72,13 +80,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let active = true;
     const { storage } = adapters;
 
-    Promise.all([storage.loadPhrases(), storage.loadSessions(), storage.loadSettings()])
-      .then(([loadedPhrases, loadedSessions, loadedSettings]) => {
+    Promise.all([
+      storage.loadPhrases(),
+      storage.loadSessions(),
+      storage.loadCustomScenarios(),
+      storage.loadSettings(),
+    ])
+      .then(([loadedPhrases, loadedSessions, loadedCustomScenarios, loadedSettings]) => {
         if (!active) return;
         phrasesRef.current = loadedPhrases;
         sessionsRef.current = loadedSessions;
+        customScenariosRef.current = loadedCustomScenarios;
         setPhrases(loadedPhrases);
         setSessions(loadedSessions);
+        setCustomScenarios(loadedCustomScenarios);
         if (loadedSettings) {
           const merged = { ...DEFAULT_SETTINGS, ...loadedSettings };
           settingsRef.current = merged;
@@ -192,6 +207,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [adapters]
   );
 
+  const saveCustomScenario = useCallback(
+    async (scenario: Scenario) => {
+      const next = [scenario, ...customScenariosRef.current.filter((s) => s.id !== scenario.id)];
+      customScenariosRef.current = next;
+      setCustomScenarios(next);
+      await adapters.storage.saveCustomScenario(scenario);
+    },
+    [adapters]
+  );
+
+  const removeCustomScenario = useCallback(
+    async (id: string) => {
+      const next = customScenariosRef.current.filter((s) => s.id !== id);
+      customScenariosRef.current = next;
+      setCustomScenarios(next);
+      await adapters.storage.deleteCustomScenario(id);
+    },
+    [adapters]
+  );
+
   const updateSettings = useCallback(
     async (patch: Partial<AppSettings>) => {
       const mergedSettings: AppSettings = { ...settingsRef.current, ...patch };
@@ -206,6 +241,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return serializeBackup({
       phrases: phrasesRef.current,
       sessions: sessionsRef.current,
+      customScenarios: customScenariosRef.current,
       settings: settingsRef.current,
     });
   }, []);
@@ -214,12 +250,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     async (backup: KoeTalkBackupV1) => {
       const phraseResult = mergeRestoredPhrases(phrasesRef.current, backup.phrases);
       const sessionResult = mergeRestoredSessions(sessionsRef.current, backup.sessions);
+      const scenarioResult = mergeRestoredCustomScenarios(
+        customScenariosRef.current,
+        backup.customScenarios ?? []
+      );
 
       for (const item of phraseResult.merged) {
         await adapters.storage.savePhrase(item);
       }
       for (const session of sessionResult.merged) {
         await adapters.storage.saveSession(session);
+      }
+      for (const sc of scenarioResult.merged) {
+        await adapters.storage.saveCustomScenario(sc);
       }
 
       // Preserve all device-local API keys while restoring non-secret preferences.
@@ -235,10 +278,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       phrasesRef.current = phraseResult.merged;
       sessionsRef.current = sessionResult.merged;
+      customScenariosRef.current = scenarioResult.merged;
       settingsRef.current = mergedSettings;
 
       setPhrases(phraseResult.merged);
       setSessions(sessionResult.merged);
+      setCustomScenarios(scenarioResult.merged);
       setSettings(mergedSettings);
 
       return {
@@ -260,6 +305,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const localPayload = createBackupPayload({
       phrases: phrasesRef.current,
       sessions: sessionsRef.current,
+      customScenarios: customScenariosRef.current,
       settings: currentSettings,
     });
 
@@ -274,6 +320,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     for (const session of summary.mergedPayload.sessions) {
       await adapters.storage.saveSession(session);
+    }
+    const mergedScenarios = summary.mergedPayload.customScenarios ?? customScenariosRef.current;
+    for (const sc of mergedScenarios) {
+      await adapters.storage.saveCustomScenario(sc);
     }
 
     const mergedSettings: AppSettings = {
@@ -290,9 +340,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     phrasesRef.current = summary.mergedPayload.phrases;
     sessionsRef.current = summary.mergedPayload.sessions;
+    customScenariosRef.current = mergedScenarios;
     settingsRef.current = mergedSettings;
     setPhrases(summary.mergedPayload.phrases);
     setSessions(summary.mergedPayload.sessions);
+    setCustomScenarios(mergedScenarios);
     setSettings(mergedSettings);
 
     return {
@@ -307,16 +359,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const clearLocalStudyData = useCallback(async () => {
     const oldPhrases = phrasesRef.current;
     const oldSessions = sessionsRef.current;
+    const oldScenarios = customScenariosRef.current;
     for (const item of oldPhrases) {
       await adapters.storage.deletePhrase(item.id);
     }
     for (const session of oldSessions) {
       await adapters.storage.deleteSession(session.id);
     }
+    for (const sc of oldScenarios) {
+      await adapters.storage.deleteCustomScenario(sc.id);
+    }
     phrasesRef.current = [];
     sessionsRef.current = [];
+    customScenariosRef.current = [];
     setPhrases([]);
     setSessions([]);
+    setCustomScenarios([]);
   }, [adapters]);
 
   const value = useMemo<AppContextValue>(
@@ -324,6 +382,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isReady,
       phrases,
       sessions,
+      customScenarios,
       settings,
       isLiveMode,
       providerLabel,
@@ -338,6 +397,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       seedSamplePhrases,
       saveCompletedSession,
       removeSession,
+      saveCustomScenario,
+      removeCustomScenario,
       updateSettings,
       exportBackupJson,
       importBackupData,
@@ -348,6 +409,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       isReady,
       phrases,
       sessions,
+      customScenarios,
       settings,
       isLiveMode,
       providerLabel,
@@ -359,6 +421,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       seedSamplePhrases,
       saveCompletedSession,
       removeSession,
+      saveCustomScenario,
+      removeCustomScenario,
       updateSettings,
       exportBackupJson,
       importBackupData,

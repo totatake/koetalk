@@ -1,15 +1,17 @@
-import type { AppSettings, PhraseItem, SessionRecord } from '../../core/types';
+import type { AppSettings, PhraseItem, Scenario, SessionRecord } from '../../core/types';
 import type { Storage } from '../../ports/Storage';
 
 const DB_NAME = 'koetalk_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_PHRASES = 'phrases';
 const STORE_SESSIONS = 'sessions';
+const STORE_CUSTOM_SCENARIOS = 'custom_scenarios';
 const STORE_SETTINGS = 'settings';
 const SETTINGS_KEY = 'app_settings';
 
 const LS_PHRASES_KEY = 'koetalk_fallback_phrases_v1';
 const LS_SESSIONS_KEY = 'koetalk_fallback_sessions_v1';
+const LS_CUSTOM_SCENARIOS_KEY = 'koetalk_fallback_custom_scenarios_v1';
 const LS_SETTINGS_KEY = 'koetalk_fallback_settings_v1';
 
 class LocalFallbackStorage {
@@ -57,6 +59,9 @@ export class IndexedDbStorage implements Storage {
           }
           if (!db.objectStoreNames.contains(STORE_SESSIONS)) {
             db.createObjectStore(STORE_SESSIONS, { keyPath: 'id' });
+          }
+          if (!db.objectStoreNames.contains(STORE_CUSTOM_SCENARIOS)) {
+            db.createObjectStore(STORE_CUSTOM_SCENARIOS, { keyPath: 'id' });
           }
           if (!db.objectStoreNames.contains(STORE_SETTINGS)) {
             db.createObjectStore(STORE_SETTINGS);
@@ -125,6 +130,31 @@ export class IndexedDbStorage implements Storage {
       const items = this.fallback.read<SessionRecord[]>(LS_SESSIONS_KEY, []);
       this.fallback.write(
         LS_SESSIONS_KEY,
+        items.filter((i) => i.id !== id)
+      );
+    });
+  }
+
+  async saveCustomScenario(scenario: Scenario): Promise<void> {
+    await this.putItem(STORE_CUSTOM_SCENARIOS, scenario, undefined, () => {
+      const items = this.fallback.read<Scenario[]>(LS_CUSTOM_SCENARIOS_KEY, []);
+      const filtered = items.filter((i) => i.id !== scenario.id);
+      this.fallback.write(LS_CUSTOM_SCENARIOS_KEY, [scenario, ...filtered]);
+    });
+  }
+
+  async loadCustomScenarios(): Promise<Scenario[]> {
+    const items = await this.getAllItems<Scenario>(STORE_CUSTOM_SCENARIOS, () =>
+      this.fallback.read<Scenario[]>(LS_CUSTOM_SCENARIOS_KEY, [])
+    );
+    return items.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+  }
+
+  async deleteCustomScenario(id: string): Promise<void> {
+    await this.deleteItem(STORE_CUSTOM_SCENARIOS, id, () => {
+      const items = this.fallback.read<Scenario[]>(LS_CUSTOM_SCENARIOS_KEY, []);
+      this.fallback.write(
+        LS_CUSTOM_SCENARIOS_KEY,
         items.filter((i) => i.id !== id)
       );
     });

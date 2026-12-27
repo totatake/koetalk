@@ -7,10 +7,21 @@ import {
   LEVEL_LABELS,
   SCENARIOS,
 } from '../../core/scenarios/scenarios';
+import {
+  buildFallbackCustomScenario,
+  CUSTOM_SCENARIO_PRESETS,
+} from '../../core/scenarios/scenarioGenerator';
 import type { DifficultyLevel, Scenario, ScenarioCategory } from '../../core/types';
 import { APP_VERSION, SW_CACHE_VERSION } from '../../core/version';
 import { useApp } from '../context/appContextStore';
-import { CheckIcon, ChevronRightIcon, ClockIcon, SparklesIcon } from '../components/Icons';
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  SparklesIcon,
+  TrashIcon,
+  XIcon,
+} from '../components/Icons';
 
 type HomeScreenProps = {
   onStartWarmup: (scenario: Scenario) => void;
@@ -21,7 +32,7 @@ type HomeScreenProps = {
 
 const GOAL_PRESETS = [3, 5, 10, 15];
 
-const CATEGORY_TABS: Array<{ id: ScenarioCategory | 'all'; label: string }> = [
+const CATEGORY_TABS: Array<{ id: ScenarioCategory | 'all' | 'custom'; label: string }> = [
   { id: 'daily', label: CATEGORY_LABELS.daily },
   { id: 'travel', label: CATEGORY_LABELS.travel },
   { id: 'business', label: CATEGORY_LABELS.business },
@@ -42,10 +53,29 @@ export function HomeScreen({
   onStartReview,
   onOpenSettings,
 }: HomeScreenProps) {
-  const { phrases, sessions, settings, isLiveMode, providerLabel, seedSamplePhrases, updateSettings, player } = useApp();
-  const [selectedCategory, setSelectedCategory] = useState<ScenarioCategory | 'all'>('daily');
+  const {
+    phrases,
+    sessions,
+    customScenarios,
+    settings,
+    isLiveMode,
+    providerLabel,
+    getAiClient,
+    seedSamplePhrases,
+    saveCustomScenario,
+    removeCustomScenario,
+    updateSettings,
+    player,
+  } = useApp();
+  const [selectedCategory, setSelectedCategory] = useState<ScenarioCategory | 'all' | 'custom'>('daily');
   const [selectedLevel, setSelectedLevel] = useState<DifficultyLevel | 'all'>('all');
   const [goalEditorOpen, setGoalEditorOpen] = useState(false);
+  const [creatorOpen, setCreatorOpen] = useState(false);
+  const [customPrompt, setCustomPrompt] = useState('');
+  const [customLevel, setCustomLevel] = useState<DifficultyLevel>('beginner');
+  const [creatingScenario, setCreatingScenario] = useState(false);
+  const [creatorError, setCreatorError] = useState<string | null>(null);
+  const [createdScenario, setCreatedScenario] = useState<Scenario | null>(null);
   const [now] = useState(() => Date.now());
 
   const dueCount = countDuePhrases(phrases, now);
@@ -58,18 +88,54 @@ export function HomeScreen({
         )
       : 0;
 
-  const filteredScenarios = SCENARIOS.filter((s) => {
-    const matchCategory = selectedCategory === 'all' || s.category === selectedCategory;
+  const allScenarios = [...customScenarios, ...SCENARIOS];
+  const categoryTabs =
+    customScenarios.length > 0
+      ? [...CATEGORY_TABS, { id: 'custom' as const, label: `自作 (${customScenarios.length})` }]
+      : CATEGORY_TABS;
+
+  const filteredScenarios = allScenarios.filter((s) => {
+    const matchCategory =
+      selectedCategory === 'all' ||
+      (selectedCategory === 'custom' ? Boolean(s.isCustom) : s.category === selectedCategory);
     const matchLevel = selectedLevel === 'all' || s.level === selectedLevel;
     return matchCategory && matchLevel;
   });
 
   const handleRandomPick = () => {
-    const pool = filteredScenarios.length > 0 ? filteredScenarios : SCENARIOS;
+    const pool = filteredScenarios.length > 0 ? filteredScenarios : allScenarios;
     const pick = pool[Math.floor(Math.random() * pool.length)];
     if (!pick) return;
     player.unlock?.();
     onStartWarmup(pick);
+  };
+
+  const handleGenerateCustomScenario = async () => {
+    const cleaned = customPrompt.trim();
+    if (!cleaned || creatingScenario) {
+      setCreatorError('練習したい場面を1行で入力してください。');
+      return;
+    }
+    setCreatorError(null);
+    setCreatingScenario(true);
+    setCreatedScenario(null);
+    try {
+      const client = getAiClient();
+      const generated = client.generateScenario
+        ? await client.generateScenario({ promptJa: cleaned, level: customLevel })
+        : buildFallbackCustomScenario({ promptJa: cleaned, level: customLevel });
+      await saveCustomScenario(generated);
+      setCreatedScenario(generated);
+      setCustomPrompt('');
+      setSelectedCategory('custom');
+      setSelectedLevel('all');
+    } catch (err) {
+      setCreatorError(
+        err instanceof Error ? err.message : 'シーンを作成できませんでした。もう一度お試しください。'
+      );
+    } finally {
+      setCreatingScenario(false);
+    }
   };
 
   const handleSeedAndReview = async () => {
@@ -245,13 +311,119 @@ export function HomeScreen({
 
       {/* Scenario Selector */}
       <section aria-label="シチュエーション選択">
-        <div className="section-header">
+        <div className="section-header" style={{ gap: 8 }}>
           <h2 className="section-title">シチュエーションを選ぶ</h2>
-          <span className="section-hint">全{SCENARIOS.length}シーン</span>
+          <button
+            id="custom-scenario-toggle-btn"
+            type="button"
+            className="custom-creator-toggle"
+            aria-expanded={creatorOpen}
+            onClick={() => setCreatorOpen((open) => !open)}
+          >
+            {creatorOpen ? <XIcon size={12} /> : <SparklesIcon size={12} />}
+            {creatorOpen ? '閉じる' : '＋ 自分専用シーン'}
+          </button>
         </div>
 
+        {creatorOpen && (
+          <div id="custom-scenario-creator" className="custom-creator-card">
+            <div>
+              <label htmlFor="custom-scenario-input" className="field-label" style={{ marginBottom: 4 }}>
+                練習したい場面を日本語1行で入力
+              </label>
+              <input
+                id="custom-scenario-input"
+                type="text"
+                className="field-input"
+                placeholder="例：来週の会議で納期を2日延ばしてほしいと伝える"
+                value={customPrompt}
+                onChange={(e) => setCustomPrompt(e.target.value)}
+                disabled={creatingScenario}
+              />
+            </div>
+
+            <div className="custom-preset-row" aria-label="入力例">
+              {CUSTOM_SCENARIO_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className="custom-preset-chip"
+                  disabled={creatingScenario}
+                  onClick={() => {
+                    setCustomPrompt(preset.promptJa);
+                    setCustomLevel(preset.level);
+                    setCreatorError(null);
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="segmented-control" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+              {(['beginner', 'intermediate', 'advanced'] as const).map((lvl) => (
+                <button
+                  key={lvl}
+                  type="button"
+                  className={`segmented-control__item ${
+                    customLevel === lvl ? 'segmented-control__item--active' : ''
+                  }`}
+                  onClick={() => setCustomLevel(lvl)}
+                >
+                  {LEVEL_LABELS[lvl]}
+                </button>
+              ))}
+            </div>
+
+            {creatorError && <div className="alert-box alert-box--err">{creatorError}</div>}
+
+            <button
+              id="custom-scenario-generate-btn"
+              type="button"
+              className="btn-sage"
+              style={{ width: '100%' }}
+              disabled={creatingScenario}
+              onClick={() => void handleGenerateCustomScenario()}
+            >
+              <SparklesIcon size={15} />
+              {creatingScenario ? '作成中...' : '10秒でシーンを作成'}
+            </button>
+
+            {createdScenario && (
+              <div id="custom-scenario-created" className="custom-created-banner" role="status">
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--coach-ink)' }}>
+                  作成完了：「{createdScenario.titleJa}」
+                </div>
+                <div className="row-between" style={{ gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn-text"
+                    onClick={() => {
+                      player.unlock?.();
+                      onStartRoleplayDirect(createdScenario);
+                    }}
+                  >
+                    すぐ会話する
+                  </button>
+                  <button
+                    type="button"
+                    className="scenario-card__start"
+                    onClick={() => {
+                      player.unlock?.();
+                      onStartWarmup(createdScenario);
+                    }}
+                  >
+                    ウォームアップから
+                    <ChevronRightIcon size={15} />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         <div className="chip-tabs" role="tablist" aria-label="カテゴリ">
-          {CATEGORY_TABS.map((tab) => (
+          {categoryTabs.map((tab) => (
             <button
               key={tab.id}
               id={`category-tab-${tab.id}`}
@@ -319,10 +491,27 @@ export function HomeScreen({
                     {LEVEL_LABELS[scenario.level]}
                   </span>
                   <span className="level-badge">{CATEGORY_LABELS[scenario.category]}</span>
+                  {scenario.isCustom && <span className="scenario-badge-custom">自作</span>}
                   <span className="scenario-card__time">
                     <ClockIcon size={12} />
                     約{scenario.estimatedMinutes}分
                   </span>
+                  {scenario.isCustom && (
+                    <button
+                      type="button"
+                      className="btn-text"
+                      style={{ padding: 2, color: 'var(--ink-tertiary)' }}
+                      aria-label={`「${scenario.titleJa}」を削除`}
+                      onClick={() => {
+                        void removeCustomScenario(scenario.id);
+                        if (createdScenario?.id === scenario.id) {
+                          setCreatedScenario(null);
+                        }
+                      }}
+                    >
+                      <TrashIcon size={14} />
+                    </button>
+                  )}
                 </div>
 
                 <h3 className="scenario-card__title">{scenario.titleJa}</h3>

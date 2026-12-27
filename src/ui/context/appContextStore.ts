@@ -1,7 +1,13 @@
 import { createContext, useContext } from 'react';
 import type { KoeTalkBackupV1 } from '../../core/backup/backup';
 import type { AiConversationClient } from '../../core/gemini/client';
-import type { AppSettings, PhraseItem, ReviewRating, SessionRecord } from '../../core/types';
+import type {
+  AppSettings,
+  PhraseItem,
+  ReviewRating,
+  Scenario,
+  SessionRecord,
+} from '../../core/types';
 import type { AudioPlayer } from '../../ports/AudioPlayer';
 import type { AudioRecorder } from '../../ports/AudioRecorder';
 import type { LocalAiRuntime } from '../../ports/LocalAi';
@@ -11,6 +17,7 @@ export type AppContextValue = {
   isReady: boolean;
   phrases: PhraseItem[];
   sessions: SessionRecord[];
+  customScenarios: Scenario[];
   settings: AppSettings;
   isLiveMode: boolean;
   providerLabel: string;
@@ -28,6 +35,8 @@ export type AppContextValue = {
   seedSamplePhrases: () => Promise<void>;
   saveCompletedSession: (session: SessionRecord) => Promise<void>;
   removeSession: (id: string) => Promise<void>;
+  saveCustomScenario: (scenario: Scenario) => Promise<void>;
+  removeCustomScenario: (id: string) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   exportBackupJson: () => string;
   importBackupData: (

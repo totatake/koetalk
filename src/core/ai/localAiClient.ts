@@ -11,12 +11,20 @@ import {
   buildRoleplaySystemInstruction,
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
+import {
+  buildFallbackCustomScenario,
+  buildScenarioGenJsonInstruction,
+  buildScenarioGenSystemInstruction,
+  normalizeGeneratedScenario,
+  type GenerateScenarioParams,
+} from '../scenarios/scenarioGenerator';
 import type {
   GeminiTurnResponse,
   PronunciationEvalResponse,
   PronunciationFeedback,
   PronunciationIssue,
   ReviewEvalResponse,
+  Scenario,
   TurnInput,
 } from '../types';
 import {
@@ -370,5 +378,22 @@ export class LocalAiClient implements AiConversationClient {
         params.input.type === 'audio'
       ),
     };
+  }
+
+  async generateScenario(params: GenerateScenarioParams): Promise<Scenario> {
+    if (this.runtime) {
+      const systemText = [
+        buildScenarioGenSystemInstruction(params),
+        buildScenarioGenJsonInstruction(),
+      ].join('\n\n');
+      const parsed = await this.tryRuntimePrompt<Record<string, unknown>>(
+        systemText,
+        params.promptJa.trim()
+      );
+      if (parsed) {
+        return normalizeGeneratedScenario(parsed, params);
+      }
+    }
+    return buildFallbackCustomScenario(params);
   }
 }

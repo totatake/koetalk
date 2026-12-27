@@ -11,10 +11,17 @@ import {
   buildRoleplaySystemInstruction,
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
+import {
+  buildScenarioGenJsonInstruction,
+  buildScenarioGenSystemInstruction,
+  normalizeGeneratedScenario,
+  type GenerateScenarioParams,
+} from '../scenarios/scenarioGenerator';
 import type {
   GeminiTurnResponse,
   PronunciationEvalResponse,
   ReviewEvalResponse,
+  Scenario,
   TurnInput,
 } from '../types';
 import { transcribeViaOpenAiWhisper, type FetchLike } from './audioUtils';
@@ -126,6 +133,18 @@ export class ClaudeClient implements AiConversationClient {
     }
 
     return normalized;
+  }
+
+  async generateScenario(params: GenerateScenarioParams): Promise<Scenario> {
+    const systemText = [
+      buildScenarioGenSystemInstruction(params),
+      buildScenarioGenJsonInstruction(),
+    ].join('\n\n');
+    const rawText = await this.requestMessages(systemText, [
+      { role: 'user', content: params.promptJa.trim() },
+    ]);
+    const parsed = extractJsonObject<Record<string, unknown>>(rawText);
+    return normalizeGeneratedScenario(parsed, params);
   }
 
   private async resolveInputText(

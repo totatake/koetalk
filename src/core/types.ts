@@ -28,6 +28,9 @@ export type Scenario = {
   openingMessageJa: string;
   initialHints: SuggestedResponse[];
   warmupPhrases: WarmupPhrase[];
+  isCustom?: boolean;
+  createdAt?: number;
+  missions?: string[];
 };
 
 export type CoachOption = {

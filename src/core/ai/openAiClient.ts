@@ -12,12 +12,19 @@ import {
   buildRoleplaySystemInstruction,
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
+import {
+  buildScenarioGenJsonInstruction,
+  buildScenarioGenSystemInstruction,
+  normalizeGeneratedScenario,
+  type GenerateScenarioParams,
+} from '../scenarios/scenarioGenerator';
 import type {
   CustomAudioMode,
   GeminiTurnResponse,
   PronunciationEvalResponse,
   PronunciationFeedback,
   ReviewEvalResponse,
+  Scenario,
   TurnInput,
 } from '../types';
 import { normalizeBaseUrl, transcribeViaOpenAiWhisper, type FetchLike } from './audioUtils';
@@ -211,6 +218,19 @@ export class OpenAiCompatibleClient implements AiConversationClient {
     }
 
     return normalized;
+  }
+
+  async generateScenario(params: GenerateScenarioParams): Promise<Scenario> {
+    const systemText = [
+      buildScenarioGenSystemInstruction(params),
+      buildScenarioGenJsonInstruction(),
+    ].join('\n\n');
+    const rawText = await this.requestChatCompletion([
+      { role: 'system', content: systemText },
+      { role: 'user', content: params.promptJa.trim() },
+    ]);
+    const parsed = extractJsonObject<Record<string, unknown>>(rawText);
+    return normalizeGeneratedScenario(parsed, params);
   }
 
   private async buildUserContent(

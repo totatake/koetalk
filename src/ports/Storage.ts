@@ -1,4 +1,4 @@
-import type { AppSettings, PhraseItem, SessionRecord } from '../core/types';
+import type { AppSettings, PhraseItem, Scenario, SessionRecord } from '../core/types';
 
 export interface Storage {
   savePhrase(phrase: PhraseItem): Promise<void>;
@@ -8,6 +8,9 @@ export interface Storage {
   saveSession(session: SessionRecord): Promise<void>;
   loadSessions(): Promise<SessionRecord[]>;
   deleteSession(id: string): Promise<void>;
+  saveCustomScenario(scenario: Scenario): Promise<void>;
+  loadCustomScenarios(): Promise<Scenario[]>;
+  deleteCustomScenario(id: string): Promise<void>;
   saveSettings(settings: AppSettings): Promise<void>;
   loadSettings(): Promise<AppSettings | null>;
 }

@@ -4,6 +4,7 @@ import type {
   ChatMessage,
   DifficultyLevel,
   PhraseItem,
+  Scenario,
   ScenarioCategory,
   SessionRecord,
 } from '../types';
@@ -25,6 +26,7 @@ export type KoeTalkBackupV1 = {
   exportedAt: string;
   phrases: PhraseItem[];
   sessions: SessionRecord[];
+  customScenarios?: Scenario[];
   preferences: BackupPreferences;
 };
 
@@ -239,10 +241,82 @@ function normalizeSession(raw: unknown, fallbackTime: number): SessionRecord | n
   };
 }
 
+function normalizeCustomScenario(raw: unknown, fallbackTime: number): Scenario | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    !raw.id.trim() ||
+    typeof raw.titleJa !== 'string' ||
+    !raw.titleJa.trim() ||
+    typeof raw.openingMessageEn !== 'string' ||
+    !raw.openingMessageEn.trim()
+  ) {
+    return null;
+  }
+
+  const category =
+    typeof raw.category === 'string' && VALID_CATEGORIES.has(raw.category as ScenarioCategory)
+      ? (raw.category as ScenarioCategory)
+      : 'daily';
+  const level =
+    typeof raw.level === 'string' && VALID_LEVELS.has(raw.level as DifficultyLevel)
+      ? (raw.level as DifficultyLevel)
+      : 'beginner';
+  const initialHints = Array.isArray(raw.initialHints)
+    ? raw.initialHints
+        .filter((h): h is Record<string, unknown> => isRecord(h))
+        .map((h) => ({
+          english: typeof h.english === 'string' ? h.english.trim() : '',
+          japanese: typeof h.japanese === 'string' ? h.japanese.trim() : '',
+        }))
+        .filter((h) => h.english.length > 0 && h.japanese.length > 0)
+        .slice(0, 3)
+    : [];
+  const warmupPhrases = Array.isArray(raw.warmupPhrases)
+    ? raw.warmupPhrases
+        .filter((w): w is Record<string, unknown> => isRecord(w))
+        .map((w, idx) => ({
+          id: typeof w.id === 'string' && w.id.trim() ? w.id.trim() : `${raw.id}-w${idx + 1}`,
+          english: typeof w.english === 'string' ? w.english.trim() : '',
+          japanese: typeof w.japanese === 'string' ? w.japanese.trim() : '',
+          tipJa: typeof w.tipJa === 'string' ? w.tipJa.trim() : '',
+        }))
+        .filter((w) => w.english.length > 0 && w.japanese.length > 0)
+        .slice(0, 4)
+    : [];
+  const missions = Array.isArray(raw.missions)
+    ? raw.missions
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+        .map((m) => m.trim())
+        .slice(0, 3)
+    : undefined;
+
+  return {
+    id: raw.id.trim(),
+    titleJa: raw.titleJa.trim(),
+    titleEn: typeof raw.titleEn === 'string' && raw.titleEn.trim() ? raw.titleEn.trim() : 'Custom Scenario',
+    category,
+    level,
+    estimatedMinutes: Math.min(15, Math.max(1, Math.round(asFiniteNumber(raw.estimatedMinutes, 4)))),
+    descriptionJa: typeof raw.descriptionJa === 'string' ? raw.descriptionJa.trim() : '',
+    aiRole: typeof raw.aiRole === 'string' && raw.aiRole.trim() ? raw.aiRole.trim() : 'Friendly partner',
+    aiPersonaPrompt:
+      typeof raw.aiPersonaPrompt === 'string' ? raw.aiPersonaPrompt.trim() : 'Keep turns short and natural.',
+    openingMessageEn: raw.openingMessageEn.trim(),
+    openingMessageJa: typeof raw.openingMessageJa === 'string' ? raw.openingMessageJa.trim() : '',
+    initialHints,
+    warmupPhrases,
+    missions,
+    isCustom: true,
+    createdAt: asFiniteNumber(raw.createdAt, fallbackTime),
+  };
+}
+
 export function createBackupPayload(
   data: {
     phrases: PhraseItem[];
     sessions: SessionRecord[];
+    customScenarios?: Scenario[];
     settings: AppSettings;
   },
   now = new Date()
@@ -269,6 +343,7 @@ export function createBackupPayload(
     exportedAt: now.toISOString(),
     phrases: data.phrases,
     sessions: data.sessions,
+    ...(data.customScenarios ? { customScenarios: data.customScenarios } : {}),
     preferences: {
       aiProvider: safePreferences.aiProvider,
       geminiModel: safePreferences.geminiModel,
@@ -299,6 +374,7 @@ export function serializeBackup(
   data: {
     phrases: PhraseItem[];
     sessions: SessionRecord[];
+    customScenarios?: Scenario[];
     settings: AppSettings;
   },
   now = new Date()
@@ -354,6 +430,11 @@ export function parseBackupJson(
   const sessions = parsed.sessions
     .map((item) => normalizeSession(item, fallbackTime))
     .filter((item): item is SessionRecord => item !== null);
+  const customScenarios = Array.isArray(parsed.customScenarios)
+    ? parsed.customScenarios
+        .map((item) => normalizeCustomScenario(item, fallbackTime))
+        .filter((item): item is Scenario => item !== null)
+    : undefined;
 
   return {
     ok: true,
@@ -366,6 +447,7 @@ export function parseBackupJson(
           : new Date(fallbackTime).toISOString(),
       phrases,
       sessions,
+      ...(customScenarios ? { customScenarios } : {}),
       preferences: pickPreferences(parsed.preferences),
     },
   };
@@ -436,5 +518,26 @@ export function mergeRestoredSessions(
   }
 
   const merged = Array.from(byId.values()).sort((a, b) => b.startedAt - a.startedAt);
+  return { merged, addedCount };
+}
+
+export function mergeRestoredCustomScenarios(
+  existing: Scenario[],
+  incoming: Scenario[]
+): { merged: Scenario[]; addedCount: number } {
+  const byId = new Map<string, Scenario>();
+  for (const item of existing) {
+    byId.set(item.id, item);
+  }
+
+  let addedCount = 0;
+  for (const item of incoming) {
+    if (!byId.has(item.id)) {
+      byId.set(item.id, item);
+      addedCount += 1;
+    }
+  }
+
+  const merged = Array.from(byId.values()).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
   return { merged, addedCount };
 }

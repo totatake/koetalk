@@ -13,6 +13,12 @@ import type {
   TurnInput,
 } from '../types';
 import {
+  buildScenarioGenSystemInstruction,
+  normalizeGeneratedScenario,
+  SCENARIO_GEN_RESPONSE_SCHEMA,
+  type GenerateScenarioParams,
+} from '../scenarios/scenarioGenerator';
+import {
   buildPronunciationSystemInstruction,
   buildReviewSystemInstruction,
   buildRoleplaySystemInstruction,
@@ -54,6 +60,7 @@ export interface AiConversationClient {
   sendTurn(params: SendTurnParams): Promise<GeminiTurnResponse>;
   evaluateReview(params: EvaluateReviewParams): Promise<ReviewEvalResponse>;
   evaluatePronunciation(params: EvaluatePronunciationParams): Promise<PronunciationEvalResponse>;
+  generateScenario?(params: GenerateScenarioParams): Promise<Scenario>;
 }
 
 const SUPPORTED_AUDIO_MIMES = new Set([
@@ -210,6 +217,22 @@ export class GeminiClient implements AiConversationClient {
     );
 
     return normalizePronunciationEvalResponse(parsed);
+  }
+
+  async generateScenario(params: GenerateScenarioParams): Promise<Scenario> {
+    const systemText = buildScenarioGenSystemInstruction(params);
+    const contents = [
+      {
+        role: 'user',
+        parts: [{ text: params.promptJa.trim() }],
+      },
+    ];
+    const parsed = await this.requestStructured<Record<string, unknown>>(
+      systemText,
+      contents,
+      SCENARIO_GEN_RESPONSE_SCHEMA
+    );
+    return normalizeGeneratedScenario(parsed, params);
   }
 
   private buildInputParts(

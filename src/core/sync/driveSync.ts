@@ -1,4 +1,5 @@
 import {
+  mergeRestoredCustomScenarios,
   mergeRestoredPhrases,
   mergeRestoredSessions,
   parseBackupJson,
@@ -30,6 +31,10 @@ export function mergeSyncPayloads(
 ): MergeSyncResult {
   const phraseMerge = mergeRestoredPhrases(local.phrases, remote.phrases);
   const sessionMerge = mergeRestoredSessions(local.sessions, remote.sessions);
+  const customScenarioMerge = mergeRestoredCustomScenarios(
+    local.customScenarios ?? [],
+    remote.customScenarios ?? []
+  );
 
   const localTs = Date.parse(local.exportedAt) || 0;
   const remoteTs = Date.parse(remote.exportedAt) || 0;
@@ -42,6 +47,7 @@ export function mergeSyncPayloads(
       exportedAt: now.toISOString(),
       phrases: phraseMerge.merged,
       sessions: sessionMerge.merged,
+      customScenarios: customScenarioMerge.merged,
       preferences: newerPreferences,
     },
     addedPhrases: phraseMerge.addedCount,

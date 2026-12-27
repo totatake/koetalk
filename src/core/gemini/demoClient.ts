@@ -5,6 +5,10 @@ import type {
   Scenario,
   SuggestedResponse,
 } from '../types';
+import {
+  buildFallbackCustomScenario,
+  type GenerateScenarioParams,
+} from '../scenarios/scenarioGenerator';
 import type {
   AiConversationClient,
   EvaluatePronunciationParams,
@@ -460,5 +464,9 @@ export class DemoConversationClient implements AiConversationClient {
       userTranscript: transcript,
       pronunciationFeedback: buildDemoPronunciationFeedback(params.targetEnglish),
     };
+  }
+
+  async generateScenario(params: GenerateScenarioParams): Promise<Scenario> {
+    return buildFallbackCustomScenario(params);
   }
 }
