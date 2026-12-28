@@ -16,7 +16,14 @@ function clampRate(rate?: number): number {
   return Math.min(1.5, Math.max(0.6, rate));
 }
 
-function pickBestVoice(
+const CANCEL_COOLDOWN_MS = 80;
+const PREWARM_LEAD_MS = 200;
+const PREWARM_DURATION_SEC = 0.3;
+const PREWARM_FREQ_HZ = 40;
+const PREWARM_AMPLITUDE = 0.0005;
+const PREWARM_FADE_SEC = 0.015;
+
+export function pickBestVoice(
   voices: SpeechSynthesisVoice[],
   lang: 'en-US' | 'ja-JP'
 ): SpeechSynthesisVoice | null {
@@ -26,44 +33,182 @@ function pickBestVoice(
   );
   if (candidates.length === 0) return null;
 
+  const localCandidates = candidates.filter((v) => v.localService);
+  const pool = localCandidates.length > 0 ? localCandidates : candidates;
+
   const preferredKeywords =
     lang === 'en-US'
       ? ['google us english', 'samantha', 'alex', 'aria', 'ava', 'enhanced', 'natural']
       : ['google 日本語', 'kyoko', 'otoya', 'haruka', 'natural'];
 
   for (const keyword of preferredKeywords) {
-    const match = candidates.find((v) => v.name.toLowerCase().includes(keyword));
+    const match = pool.find((v) => v.name.toLowerCase().includes(keyword));
     if (match) return match;
   }
 
-  const exactLang = candidates.find((v) => v.lang.toLowerCase() === lang.toLowerCase());
-  return exactLang ?? candidates[0];
+  const exactLang = pool.find((v) => v.lang.toLowerCase() === lang.toLowerCase());
+  return exactLang ?? pool[0];
 }
 
 export class WebPlayer implements AudioPlayer {
   private speaking = false;
   private activeAudio: HTMLAudioElement | null = null;
+  private activeUtterance: SpeechSynthesisUtterance | null = null;
+  private cachedVoices: SpeechSynthesisVoice[] = [];
   private safetyTimer: number | null = null;
+  private delayTimer: number | null = null;
+  private resolveDelay: (() => void) | null = null;
+  private prewarmCtx: AudioContext | null = null;
+  private activePrewarmSource: AudioBufferSourceNode | null = null;
+  private browserTtsPrewarm = false;
   private unlocked = false;
   private speakToken = 0;
   private externalSynthesizer: ExternalSpeechSynthesizer | null = null;
 
+  constructor() {
+    this.initVoiceCache();
+  }
+
+  private initVoiceCache(): void {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    try {
+      const initial = synth.getVoices();
+      if (initial.length > 0) {
+        this.cachedVoices = initial;
+      }
+      if (typeof synth.addEventListener === 'function') {
+        synth.addEventListener('voiceschanged', () => {
+          try {
+            const next = synth.getVoices();
+            if (next.length > 0) {
+              this.cachedVoices = next;
+            }
+          } catch {
+            // Ignore voice query errors.
+          }
+        });
+      }
+    } catch {
+      // Ignore initialization errors on restricted browsers.
+    }
+  }
+
   setExternalSynthesizer(synthesizer: ExternalSpeechSynthesizer | null): void {
     this.externalSynthesizer = synthesizer;
+  }
+
+  setBrowserTtsPrewarm(enabled: boolean): void {
+    this.browserTtsPrewarm = enabled;
   }
 
   isSpeaking(): boolean {
     return this.speaking;
   }
 
+  private ensureAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.prewarmCtx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        this.prewarmCtx = new AudioCtx();
+      } catch {
+        return null;
+      }
+    }
+    if (this.prewarmCtx.state === 'suspended') {
+      void this.prewarmCtx.resume().catch(() => {});
+    }
+    return this.prewarmCtx;
+  }
+
+  private waitMs(ms: number): Promise<void> {
+    if (ms <= 0 || typeof window === 'undefined') return Promise.resolve();
+    this.clearPendingDelay();
+    return new Promise<void>((resolve) => {
+      this.resolveDelay = resolve;
+      this.delayTimer = window.setTimeout(() => {
+        this.delayTimer = null;
+        this.resolveDelay = null;
+        resolve();
+      }, ms);
+    });
+  }
+
+  private clearPendingDelay(): void {
+    if (this.delayTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(this.delayTimer);
+      this.delayTimer = null;
+    }
+    if (this.resolveDelay) {
+      const resolve = this.resolveDelay;
+      this.resolveDelay = null;
+      resolve();
+    }
+  }
+
+  private stopPrewarmSource(): void {
+    if (!this.activePrewarmSource) return;
+    const source = this.activePrewarmSource;
+    this.activePrewarmSource = null;
+    try {
+      source.stop();
+    } catch {
+      // Ignore if already ended.
+    }
+  }
+
+  private async prewarmAudioOutput(leadMs: number): Promise<void> {
+    const ctx = this.ensureAudioContext();
+    if (ctx) {
+      try {
+        const frameCount = Math.max(1, Math.round(ctx.sampleRate * PREWARM_DURATION_SEC));
+        const fadeFrames = Math.max(1, Math.round(ctx.sampleRate * PREWARM_FADE_SEC));
+        const buffer = ctx.createBuffer(1, frameCount, ctx.sampleRate);
+        const channel = buffer.getChannelData(0);
+        for (let i = 0; i < frameCount; i += 1) {
+          let envelope = 1;
+          if (i < fadeFrames) {
+            envelope = i / fadeFrames;
+          } else if (i >= frameCount - fadeFrames) {
+            envelope = (frameCount - 1 - i) / fadeFrames;
+          }
+          channel[i] =
+            Math.sin(2 * Math.PI * PREWARM_FREQ_HZ * (i / ctx.sampleRate)) *
+            PREWARM_AMPLITUDE *
+            envelope;
+        }
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(ctx.destination);
+        source.onended = () => {
+          if (this.activePrewarmSource === source) {
+            this.activePrewarmSource = null;
+          }
+        };
+        this.activePrewarmSource = source;
+        source.start();
+      } catch {
+        this.stopPrewarmSource();
+      }
+    }
+    await this.waitMs(leadMs);
+  }
+
   unlock(): void {
+    this.ensureAudioContext();
     if (this.unlocked) return;
     this.unlocked = true;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const synth = window.speechSynthesis;
+    if (synth.speaking || synth.pending) return;
     try {
       const utterance = new SpeechSynthesisUtterance('');
       utterance.volume = 0;
-      window.speechSynthesis.speak(utterance);
+      synth.speak(utterance);
     } catch {
       // Ignore unlock errors on restricted browsers.
     }
@@ -74,24 +219,33 @@ export class WebPlayer implements AudioPlayer {
     this.stopCurrentPlayback();
   }
 
-  private stopCurrentPlayback(): void {
+  private stopCurrentPlayback(): boolean {
+    let didCancelSpeech = false;
     if (this.safetyTimer !== null && typeof window !== 'undefined') {
       window.clearTimeout(this.safetyTimer);
       this.safetyTimer = null;
     }
+    this.clearPendingDelay();
+    this.stopPrewarmSource();
     if (this.activeAudio) {
       this.activeAudio.pause();
       this.activeAudio.currentTime = 0;
       this.activeAudio = null;
     }
+    this.activeUtterance = null;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore cancel errors.
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) {
+        try {
+          synth.cancel();
+          didCancelSpeech = true;
+        } catch {
+          // Ignore cancel errors.
+        }
       }
     }
     this.speaking = false;
+    return didCancelSpeech;
   }
 
   async play(audioData: PlayableAudio, options?: PlayOptions): Promise<void> {
@@ -139,7 +293,7 @@ export class WebPlayer implements AudioPlayer {
     options?: SpeakOptions
   ): Promise<void> {
     const token = ++this.speakToken;
-    this.stopCurrentPlayback();
+    const didCancelSpeech = this.stopCurrentPlayback();
     const cleaned = text.trim();
     const rate = clampRate(options?.rate);
 
@@ -167,17 +321,29 @@ export class WebPlayer implements AudioPlayer {
       return;
     }
 
+    if (this.browserTtsPrewarm) {
+      await this.prewarmAudioOutput(
+        Math.max(PREWARM_LEAD_MS, didCancelSpeech ? CANCEL_COOLDOWN_MS : 0)
+      );
+      if (token !== this.speakToken) return;
+    } else if (didCancelSpeech) {
+      await this.waitMs(CANCEL_COOLDOWN_MS);
+      if (token !== this.speakToken) return;
+    }
+
     const utterance = new SpeechSynthesisUtterance(cleaned);
     utterance.lang = lang;
     utterance.rate = rate;
     utterance.pitch = options?.pitch ?? 1.0;
 
-    const voices = window.speechSynthesis.getVoices();
+    const liveVoices = window.speechSynthesis.getVoices();
+    const voices = liveVoices.length > 0 ? liveVoices : this.cachedVoices;
     const voice = pickBestVoice(voices, lang);
     if (voice) {
       utterance.voice = voice;
     }
 
+    this.activeUtterance = utterance;
     this.speaking = true;
     options?.onStart?.();
 
@@ -189,6 +355,9 @@ export class WebPlayer implements AudioPlayer {
         if (this.safetyTimer !== null) {
           window.clearTimeout(this.safetyTimer);
           this.safetyTimer = null;
+        }
+        if (this.activeUtterance === utterance) {
+          this.activeUtterance = null;
         }
         this.speaking = false;
         options?.onEnd?.();

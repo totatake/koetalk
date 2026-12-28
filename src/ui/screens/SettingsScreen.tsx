@@ -1116,6 +1116,39 @@ export function SettingsScreen() {
             </button>
           </div>
 
+          {settings.ttsEngine === 'browser' && (
+            <div className="stack-sm" style={{ paddingTop: 2 }}>
+              <ToggleRow
+                id="setting-tts-prewarm"
+                label="話し始めの音割れ対策（無音プリウォーム）"
+                checked={settings.ttsAudioPrewarm}
+                onChange={(checked) => void updateSettings({ ttsAudioPrewarm: checked })}
+              />
+              <div className="row-between" style={{ alignItems: 'center', gap: 8 }}>
+                <p className="field-helper" style={{ margin: 0, flex: 1 }}>
+                  標準音声の再生直前に約0.2秒の極小無音でスピーカーを先に起こします。冒頭が乱れる端末でONにしてお試しください。
+                </p>
+                <button
+                  id="test-browser-tts-btn"
+                  type="button"
+                  className="msg-audio-btn"
+                  style={{ flexShrink: 0 }}
+                  onClick={() => {
+                    player.unlock?.();
+                    void player.speakText(
+                      'Hi there! Welcome in. What can I get started for you today?',
+                      'en-US',
+                      { rate: settings.speechRate }
+                    );
+                  }}
+                >
+                  <VolumeIcon size={13} />
+                  試聴する
+                </button>
+              </div>
+            </div>
+          )}
+
           {settings.ttsEngine === 'ai' && (
             <div className="stack-sm" style={{ paddingTop: 2 }}>
               <div className="row-between" style={{ gap: 8 }}>

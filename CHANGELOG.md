@@ -2,6 +2,10 @@
 
 LingoPace（旧名: KoeTalk）の主な変更履歴です。詳細は `git log` を参照してください。
 
+## v0.17.0（2026-12-28）
+- 無料の標準音声（SpeechSynthesis）で話し始めが乱れる端末向けの任意ワークアラウンド「話し始めの音割れ対策（無音プリウォーム）」（`ttsAudioPrewarm`、初期値 OFF）を設定画面に追加。すぐ下で「試聴する」ボタンにより OFF / ON の聞き比べが可能。
+- `WebPlayer` の標準音声再生を安定化：再生中・待機中のときのみ `cancel()`（＋80ms 待機）、`localService` ローカル音声優先、`voiceschanged` キャッシュ、再生中 `utterance` の強参照保持。
+
 ## v0.16.0（2026-12-28）
 - アプリ名・HTML タイトル・PWA マニフェスト・GitHub リポジトリ・公開 URL を **KoeTalk** から **LingoPace**（`totatake/lingopace` / `https://totatake.github.io/lingopace/`）へ変更（`e4174f4`）。
 - 既存データ互換のため IndexedDB 名（`koetalk_db`）とフォールバックキーを維持し、旧 `koetalk-backup` JSON および Google Drive `koetalk-sync.json` の読み込みフォールバックを実装（ADR-0007）。

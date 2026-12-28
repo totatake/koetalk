@@ -106,6 +106,9 @@ export function pickPartialPreferences(raw: unknown): Partial<BackupPreferences>
   if (raw.ttsEngine === 'ai' || raw.ttsEngine === 'browser') {
     result.ttsEngine = raw.ttsEngine;
   }
+  if (typeof raw.ttsAudioPrewarm === 'boolean') {
+    result.ttsAudioPrewarm = raw.ttsAudioPrewarm;
+  }
   if (typeof raw.aiTtsVoice === 'string' && raw.aiTtsVoice.trim()) {
     result.aiTtsVoice = raw.aiTtsVoice.trim();
   }
@@ -153,6 +156,7 @@ function pickPreferences(raw: unknown): BackupPreferences {
     driveSyncScope: partial.driveSyncScope ?? 'appdata',
     speechRate: partial.speechRate ?? 0.95,
     ttsEngine: partial.ttsEngine ?? 'browser',
+    ttsAudioPrewarm: partial.ttsAudioPrewarm ?? false,
     aiTtsVoice: partial.aiTtsVoice ?? 'auto',
     customTtsBaseUrl: partial.customTtsBaseUrl ?? '',
     customTtsModel: partial.customTtsModel ?? 'tts-1',
@@ -408,6 +412,7 @@ export function createBackupPayload(
       driveSyncScope: safePreferences.driveSyncScope,
       speechRate: safePreferences.speechRate,
       ttsEngine: safePreferences.ttsEngine,
+      ttsAudioPrewarm: safePreferences.ttsAudioPrewarm,
       aiTtsVoice: safePreferences.aiTtsVoice,
       customTtsBaseUrl: safePreferences.customTtsBaseUrl,
       customTtsModel: safePreferences.customTtsModel,

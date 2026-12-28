@@ -129,6 +129,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } else {
       adapters.player.setExternalSynthesizer(null);
     }
+    adapters.player.setBrowserTtsPrewarm(settings.ttsAudioPrewarm);
   }, [adapters.player, settings]);
 
   const getAiClient = useCallback((): AiConversationClient => {

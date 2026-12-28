@@ -183,10 +183,24 @@ describe('Local JSON backup & restore', () => {
       showSubtitles: false,
     });
     expect('ttsEngine' in parsed.explicitPreferences).toBe(false);
+    expect('ttsAudioPrewarm' in parsed.explicitPreferences).toBe(false);
     expect('aiProvider' in parsed.explicitPreferences).toBe(false);
     expect('dailyGoalMinutes' in parsed.explicitPreferences).toBe(false);
     expect('reminderTime' in parsed.explicitPreferences).toBe(false);
     expect('geminiApiKey' in parsed.explicitPreferences).toBe(false);
+
+    const withPrewarm = parseBackupJson(
+      serializeBackup({
+        phrases: [samplePhrase],
+        sessions: [],
+        settings: { ...DEFAULT_SETTINGS, ttsAudioPrewarm: true },
+      })
+    );
+    expect(withPrewarm.ok).toBe(true);
+    if (withPrewarm.ok) {
+      expect(withPrewarm.data.preferences.ttsAudioPrewarm).toBe(true);
+      expect(withPrewarm.explicitPreferences.ttsAudioPrewarm).toBe(true);
+    }
   });
 
   it('prefers newer review text and metadata while keeping earliest createdAt and fallback text', () => {

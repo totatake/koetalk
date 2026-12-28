@@ -1,0 +1,182 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { WebPlayer, pickBestVoice } from '../WebPlayer';
+
+function makeVoice(
+  name: string,
+  lang: string,
+  localService: boolean
+): SpeechSynthesisVoice {
+  return {
+    name,
+    lang,
+    localService,
+    default: false,
+    voiceURI: name,
+  };
+}
+
+class FakeUtterance {
+  text: string;
+  lang = '';
+  rate = 1;
+  pitch = 1;
+  volume = 1;
+  voice: SpeechSynthesisVoice | null = null;
+  onend: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
+describe('WebPlayer', () => {
+  const originalWindow = globalThis.window;
+  const originalUtterance = globalThis.SpeechSynthesisUtterance;
+
+  let cancelSpy: ReturnType<typeof vi.fn>;
+  let speakSpy: ReturnType<typeof vi.fn>;
+  let getVoicesSpy: ReturnType<typeof vi.fn>;
+  let fakeSynth: {
+    speaking: boolean;
+    pending: boolean;
+    cancel: () => void;
+    speak: (u: FakeUtterance) => void;
+    getVoices: () => SpeechSynthesisVoice[];
+    addEventListener: ReturnType<typeof vi.fn>;
+  };
+  let sourceStartSpy: ReturnType<typeof vi.fn>;
+  let sourceStopSpy: ReturnType<typeof vi.fn>;
+  let fakeAudioContextCtor: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    cancelSpy = vi.fn(() => {
+      fakeSynth.speaking = false;
+      fakeSynth.pending = false;
+    });
+    speakSpy = vi.fn((u: FakeUtterance) => {
+      // Auto-complete asynchronously unless test intercepts
+      fakeSynth.speaking = false;
+      u.onend?.();
+    });
+    getVoicesSpy = vi.fn(() => [
+      makeVoice('Google US English', 'en-US', true),
+    ]);
+
+    fakeSynth = {
+      speaking: false,
+      pending: false,
+      cancel: cancelSpy,
+      speak: speakSpy,
+      getVoices: getVoicesSpy,
+      addEventListener: vi.fn(),
+    };
+
+    sourceStartSpy = vi.fn();
+    sourceStopSpy = vi.fn();
+
+    fakeAudioContextCtor = vi.fn(function FakeAudioContext(this: Record<string, unknown>) {
+      this.sampleRate = 24000;
+      this.state = 'running';
+      this.destination = {};
+      this.resume = vi.fn(async () => {});
+      this.createBuffer = vi.fn((_ch: number, len: number) => ({
+        getChannelData: () => new Float32Array(len),
+      }));
+      this.createBufferSource = vi.fn(() => ({
+        buffer: null,
+        onended: null,
+        connect: vi.fn(),
+        start: sourceStartSpy,
+        stop: sourceStopSpy,
+      }));
+    });
+
+    vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
+    vi.stubGlobal('window', {
+      speechSynthesis: fakeSynth,
+      AudioContext: fakeAudioContextCtor,
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    if (originalWindow !== undefined) {
+      globalThis.window = originalWindow;
+    }
+    if (originalUtterance !== undefined) {
+      globalThis.SpeechSynthesisUtterance = originalUtterance;
+    }
+  });
+
+  it('prefers localService voices over network voices when both match', () => {
+    const voices = [
+      makeVoice('Google US English', 'en-US', false),
+      makeVoice('Samantha', 'en-US', true),
+    ];
+    expect(pickBestVoice(voices, 'en-US')?.name).toBe('Samantha');
+
+    const networkOnly = [
+      makeVoice('Google US English', 'en-US', false),
+      makeVoice('Other EN', 'en-GB', false),
+    ];
+    expect(pickBestVoice(networkOnly, 'en-US')?.name).toBe('Google US English');
+  });
+
+  it('skips speechSynthesis.cancel() when idle (neither speaking nor pending)', async () => {
+    const player = new WebPlayer();
+    await player.speakText('Hello there', 'en-US', { rate: 1.0 });
+
+    expect(cancelSpy).not.toHaveBeenCalled();
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+    expect(sourceStartSpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels and waits cooldown before speaking when previous speech is active', async () => {
+    const player = new WebPlayer();
+    fakeSynth.speaking = true;
+
+    const promise = player.speakText('Next line', 'en-US', { rate: 1.0 });
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(speakSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(79);
+    expect(speakSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await promise;
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs AudioContext pre-warm before speaking when enabled and aborts cleanly on stop()', async () => {
+    const player = new WebPlayer();
+    player.setBrowserTtsPrewarm(true);
+
+    const speakPromise = player.speakText('Warm me up', 'en-US', { rate: 1.0 });
+    expect(fakeAudioContextCtor).toHaveBeenCalledTimes(1);
+    expect(sourceStartSpy).toHaveBeenCalledTimes(1);
+    expect(speakSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(199);
+    expect(speakSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    await speakPromise;
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+
+    // Abort mid-prewarm via stop()
+    speakSpy.mockClear();
+    sourceStartSpy.mockClear();
+    const abortedPromise = player.speakText('Should abort', 'en-US', { rate: 1.0 });
+    expect(sourceStartSpy).toHaveBeenCalledTimes(1);
+    sourceStopSpy.mockClear();
+    player.stop();
+    expect(sourceStopSpy).toHaveBeenCalledTimes(1);
+    await abortedPromise;
+    expect(speakSpy).not.toHaveBeenCalled();
+  });
+});

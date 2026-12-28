@@ -197,6 +197,7 @@ export type AppSettings = {
   lastDriveSyncAt: string | null;
   speechRate: number;
   ttsEngine: TtsEngine;
+  ttsAudioPrewarm: boolean;
   aiTtsVoice: string;
   customTtsBaseUrl: string;
   customTtsModel: string;
@@ -227,6 +228,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   lastDriveSyncAt: null,
   speechRate: 0.95,
   ttsEngine: 'browser',
+  ttsAudioPrewarm: false,
   aiTtsVoice: 'auto',
   customTtsBaseUrl: '',
   customTtsModel: 'tts-1',
