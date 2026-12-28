@@ -23,6 +23,27 @@ const PREWARM_DURATION_SEC = 0.3;
 const PREWARM_FREQ_HZ = 40;
 const PREWARM_AMPLITUDE = 0.0005;
 const PREWARM_FADE_SEC = 0.015;
+const AUDIO_CONTEXT_RESUME_TIMEOUT_MS = 250;
+// Valid 204-byte (10ms, 8kHz mono PCM16) silent WAV kept unmuted so iOS Safari accepts unlock.
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRsQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YaAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
+function applyPitchPreservingRate(audio: HTMLAudioElement, rate: number): void {
+  const media = audio as HTMLAudioElement & {
+    preservesPitch?: boolean;
+    mozPreservesPitch?: boolean;
+    webkitPreservesPitch?: boolean;
+  };
+  media.preservesPitch = true;
+  if ('mozPreservesPitch' in media) {
+    media.mozPreservesPitch = true;
+  }
+  if ('webkitPreservesPitch' in media) {
+    media.webkitPreservesPitch = true;
+  }
+  audio.defaultPlaybackRate = rate;
+  audio.playbackRate = rate;
+}
 
 export function pickBestVoice(
   voices: SpeechSynthesisVoice[],
@@ -53,7 +74,11 @@ export function pickBestVoice(
 
 export class WebPlayer implements AudioPlayer {
   private speaking = false;
+  private sharedAudio: HTMLAudioElement | null = null;
+  private htmlAudioUnlocked = false;
+  private htmlAudioUnlockInFlight = false;
   private activeAudio: HTMLAudioElement | null = null;
+  private resolveHtmlAudioPlayback: ((ok: boolean) => void) | null = null;
   private activeUtterance: SpeechSynthesisUtterance | null = null;
   private cachedVoices: SpeechSynthesisVoice[] = [];
   private safetyTimer: number | null = null;
@@ -201,8 +226,53 @@ export class WebPlayer implements AudioPlayer {
     await this.waitMs(leadMs);
   }
 
+  private unlockHtmlAudio(): void {
+    if (
+      this.htmlAudioUnlocked ||
+      this.htmlAudioUnlockInFlight ||
+      this.activeAudio ||
+      typeof Audio === 'undefined'
+    ) {
+      return;
+    }
+
+    if (!this.sharedAudio) {
+      this.sharedAudio = new Audio();
+      this.sharedAudio.setAttribute?.('playsinline', '');
+    }
+
+    const audio = this.sharedAudio;
+    audio.preload = 'auto';
+    audio.src = SILENT_WAV_DATA_URI;
+    this.htmlAudioUnlockInFlight = true;
+
+    let playPromise: Promise<void> | undefined;
+    try {
+      playPromise = audio.play();
+    } catch {
+      this.htmlAudioUnlockInFlight = false;
+      return;
+    }
+
+    if (playPromise && typeof playPromise.then === 'function') {
+      playPromise.then(
+        () => {
+          this.htmlAudioUnlocked = true;
+          this.htmlAudioUnlockInFlight = false;
+        },
+        () => {
+          this.htmlAudioUnlockInFlight = false;
+        }
+      );
+    } else {
+      this.htmlAudioUnlocked = true;
+      this.htmlAudioUnlockInFlight = false;
+    }
+  }
+
   unlock(): void {
     this.ensureAudioContext();
+    this.unlockHtmlAudio();
     if (this.unlocked) return;
     this.unlocked = true;
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -248,9 +318,19 @@ export class WebPlayer implements AudioPlayer {
     if (this.activeAudio) {
       this.activeAudio.onended = null;
       this.activeAudio.onerror = null;
-      this.activeAudio.pause();
-      this.activeAudio.currentTime = 0;
+      this.activeAudio.onloadedmetadata = null;
+      try {
+        this.activeAudio.pause();
+        this.activeAudio.currentTime = 0;
+      } catch {
+        // Ignore pause/reset errors on restricted media elements.
+      }
       this.activeAudio = null;
+    }
+    if (this.resolveHtmlAudioPlayback) {
+      const resolve = this.resolveHtmlAudioPlayback;
+      this.resolveHtmlAudioPlayback = null;
+      resolve(true);
     }
     this.activeUtterance = null;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -278,6 +358,138 @@ export class WebPlayer implements AudioPlayer {
     }
   }
 
+  private createAudioSourceUrl(audioData: PlayableAudio): { src: string; revoke: () => void } {
+    if (
+      typeof Blob !== 'undefined' &&
+      typeof URL !== 'undefined' &&
+      typeof URL.createObjectURL === 'function'
+    ) {
+      const bytes = base64ToUint8Array(audioData.base64);
+      const blob = new Blob([new Uint8Array(bytes)], { type: audioData.mimeType });
+      const url = URL.createObjectURL(blob);
+      return {
+        src: url,
+        revoke: () => {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            // Ignore revoke errors.
+          }
+        },
+      };
+    }
+    return {
+      src: `data:${audioData.mimeType};base64,${audioData.base64}`,
+      revoke: () => {},
+    };
+  }
+
+  private async playViaHtmlAudio(
+    audioData: PlayableAudio,
+    options: PlayOptions | undefined,
+    token: number
+  ): Promise<boolean> {
+    if (typeof Audio === 'undefined') {
+      return false;
+    }
+
+    const rate = options?.rate !== undefined ? clampRate(options.rate) : 1.0;
+
+    if (!this.sharedAudio) {
+      this.sharedAudio = new Audio();
+      this.sharedAudio.setAttribute?.('playsinline', '');
+    }
+
+    const audio = this.sharedAudio;
+    audio.onended = null;
+    audio.onerror = null;
+    audio.onloadedmetadata = null;
+    try {
+      audio.pause();
+    } catch {
+      // Ignore pause errors before assigning a new source.
+    }
+
+    let sourceUrl: { src: string; revoke: () => void };
+    try {
+      sourceUrl = this.createAudioSourceUrl(audioData);
+    } catch {
+      return false;
+    }
+
+    applyPitchPreservingRate(audio, rate);
+    audio.src = sourceUrl.src;
+    applyPitchPreservingRate(audio, rate);
+
+    this.activeAudio = audio;
+    this.speaking = true;
+
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      let started = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (this.activeAudio === audio) {
+          this.activeAudio = null;
+        }
+        if (this.resolveHtmlAudioPlayback === finish) {
+          this.resolveHtmlAudioPlayback = null;
+        }
+        audio.onended = null;
+        audio.onerror = null;
+        audio.onloadedmetadata = null;
+        this.speaking = false;
+        sourceUrl.revoke();
+        if (started) {
+          options?.onEnd?.();
+        }
+        resolve(ok);
+      };
+
+      this.resolveHtmlAudioPlayback = finish;
+      audio.onloadedmetadata = () => applyPitchPreservingRate(audio, rate);
+      audio.onended = () => finish(true);
+      audio.onerror = () => finish(started);
+
+      let playPromise: Promise<void> | undefined;
+      try {
+        playPromise = audio.play();
+      } catch {
+        finish(false);
+        return;
+      }
+
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(
+          () => {
+            if (settled) return;
+            if (token !== this.speakToken) {
+              try {
+                audio.pause();
+                audio.currentTime = 0;
+              } catch {
+                // Ignore pause/reset errors on cancelled playback.
+              }
+              finish(true);
+              return;
+            }
+            this.htmlAudioUnlocked = true;
+            applyPitchPreservingRate(audio, rate);
+            started = true;
+            options?.onStart?.();
+          },
+          () => finish(false)
+        );
+      } else {
+        this.htmlAudioUnlocked = true;
+        applyPitchPreservingRate(audio, rate);
+        started = true;
+        options?.onStart?.();
+      }
+    });
+  }
+
   private async playViaAudioContext(
     audioData: PlayableAudio,
     options: PlayOptions | undefined,
@@ -293,10 +505,23 @@ export class WebPlayer implements AudioPlayer {
       const bytes = base64ToUint8Array(audioData.base64);
       const arrayBuffer = new Uint8Array(bytes).buffer;
       if (ctx.state === 'suspended') {
+        let resumeTimer: ReturnType<typeof setTimeout> | null = null;
         try {
-          await ctx.resume();
+          await Promise.race([
+            ctx.resume(),
+            new Promise<void>((resolve) => {
+              resumeTimer = setTimeout(resolve, AUDIO_CONTEXT_RESUME_TIMEOUT_MS);
+            }),
+          ]);
         } catch {
-          // Proceed; decode/start failure falls back cleanly.
+          // Proceed to state check below; non-running state falls back cleanly.
+        } finally {
+          if (resumeTimer !== null) {
+            clearTimeout(resumeTimer);
+          }
+        }
+        if ((ctx.state as AudioContextState) !== 'running') {
+          return false;
         }
       }
       decoded = await ctx.decodeAudioData(arrayBuffer);
@@ -367,71 +592,17 @@ export class WebPlayer implements AudioPlayer {
     options: PlayOptions | undefined,
     token: number
   ): Promise<boolean> {
+    const playedViaHtml = await this.playViaHtmlAudio(audioData, options, token);
+    if (playedViaHtml || token !== this.speakToken) {
+      return true;
+    }
+
     const playedViaCtx = await this.playViaAudioContext(audioData, options, token);
     if (playedViaCtx || token !== this.speakToken) {
       return true;
     }
 
-    if (typeof Audio === 'undefined') {
-      return false;
-    }
-
-    const src = `data:${audioData.mimeType};base64,${audioData.base64}`;
-    const audio = new Audio(src);
-    if (options?.rate !== undefined) {
-      audio.playbackRate = clampRate(options.rate);
-    }
-    this.activeAudio = audio;
-    this.speaking = true;
-
-    return await new Promise<boolean>((resolve) => {
-      let settled = false;
-      let started = false;
-      const finish = (ok: boolean) => {
-        if (settled) return;
-        settled = true;
-        if (this.activeAudio === audio) {
-          this.activeAudio = null;
-        }
-        audio.onended = null;
-        audio.onerror = null;
-        this.speaking = false;
-        if (started) {
-          options?.onEnd?.();
-        }
-        resolve(ok);
-      };
-      audio.onended = () => finish(true);
-      audio.onerror = () => finish(started);
-
-      let playPromise: Promise<void> | undefined;
-      try {
-        playPromise = audio.play();
-      } catch {
-        finish(false);
-        return;
-      }
-
-      if (playPromise && typeof playPromise.then === 'function') {
-        playPromise.then(
-          () => {
-            if (settled) return;
-            if (token !== this.speakToken) {
-              audio.pause();
-              audio.currentTime = 0;
-              finish(true);
-              return;
-            }
-            started = true;
-            options?.onStart?.();
-          },
-          () => finish(false)
-        );
-      } else {
-        started = true;
-        options?.onStart?.();
-      }
-    });
+    return false;
   }
 
   async speakText(
@@ -445,6 +616,7 @@ export class WebPlayer implements AudioPlayer {
     const rate = clampRate(options?.rate);
 
     if (cleaned && this.externalSynthesizer) {
+      this.unlockHtmlAudio();
       try {
         const audio = await this.externalSynthesizer(cleaned, lang, rate);
         if (token !== this.speakToken) return;

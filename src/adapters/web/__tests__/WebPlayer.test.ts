@@ -197,7 +197,42 @@ describe('WebPlayer', () => {
     expect(speakSpy).not.toHaveBeenCalled();
   });
 
-  it('plays synthesized AI audio through AudioContext with playbackRate applied', async () => {
+  it('plays synthesized AI audio via HTMLAudioElement with preservesPitch=true and reuses the element across rates', async () => {
+    const createdAudios: Array<{
+      preload: string;
+      src: string;
+      defaultPlaybackRate: number;
+      playbackRate: number;
+      preservesPitch: boolean;
+      currentTime: number;
+      onended: (() => void) | null;
+      onerror: (() => void) | null;
+      onloadedmetadata: (() => void) | null;
+      setAttribute: ReturnType<typeof vi.fn>;
+      pause: ReturnType<typeof vi.fn>;
+      play: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    const audioPlaySpy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'Audio',
+      vi.fn(function FakeAudio(this: (typeof createdAudios)[number]) {
+        this.preload = '';
+        this.src = '';
+        this.defaultPlaybackRate = 1;
+        this.playbackRate = 1;
+        this.preservesPitch = false;
+        this.currentTime = 0;
+        this.onended = null;
+        this.onerror = null;
+        this.onloadedmetadata = null;
+        this.setAttribute = vi.fn();
+        this.pause = vi.fn();
+        this.play = audioPlaySpy;
+        createdAudios.push(this);
+      })
+    );
+
     const player = new WebPlayer();
     player.setExternalSynthesizer(async () => ({
       base64: 'UklGRg==',
@@ -206,7 +241,212 @@ describe('WebPlayer', () => {
 
     const onStart = vi.fn();
     const onEnd = vi.fn();
-    const promise = player.speakText('Hello AI voice', 'en-US', {
+    const first = player.speakText('Slow AI voice', 'en-US', {
+      rate: 0.75,
+      onStart,
+      onEnd,
+    });
+
+    await vi.waitFor(() => {
+      expect(onStart).toHaveBeenCalledTimes(1);
+    });
+    expect(createdAudios).toHaveLength(1);
+    const audio = createdAudios[0];
+    expect(audio.setAttribute).toHaveBeenCalledWith('playsinline', '');
+    expect(audio.preservesPitch).toBe(true);
+    expect(audio.defaultPlaybackRate).toBe(0.75);
+    expect(audio.playbackRate).toBe(0.75);
+    expect(decodeAudioDataSpy).not.toHaveBeenCalled();
+    expect(speakSpy).not.toHaveBeenCalled();
+
+    audio.onended?.();
+    await first;
+    expect(onEnd).toHaveBeenCalledTimes(1);
+
+    // Next playback at 1.15x reuses the same HTMLAudioElement.
+    const secondStart = vi.fn();
+    const second = player.speakText('Fast AI voice', 'en-US', {
+      rate: 1.15,
+      onStart: secondStart,
+    });
+    await vi.waitFor(() => {
+      expect(secondStart).toHaveBeenCalledTimes(1);
+    });
+    expect(createdAudios).toHaveLength(1);
+    expect(audio.preservesPitch).toBe(true);
+    expect(audio.defaultPlaybackRate).toBe(1.15);
+    expect(audio.playbackRate).toBe(1.15);
+    audio.onended?.();
+    await second;
+
+    // Direct play() without rate resets playbackRate back to 1.0 on the reused element.
+    const thirdStart = vi.fn();
+    const third = player.play({ base64: 'UklGRg==', mimeType: 'audio/wav' }, { onStart: thirdStart });
+    await vi.waitFor(() => {
+      expect(thirdStart).toHaveBeenCalledTimes(1);
+    });
+    expect(createdAudios).toHaveLength(1);
+    expect(audio.preservesPitch).toBe(true);
+    expect(audio.defaultPlaybackRate).toBe(1.0);
+    expect(audio.playbackRate).toBe(1.0);
+    audio.onended?.();
+    await third;
+  });
+
+  it('unlock() primes the reusable HTMLAudioElement with silent WAV and reuses it on speakText()', async () => {
+    const createdAudios: Array<{
+      preload: string;
+      src: string;
+      defaultPlaybackRate: number;
+      playbackRate: number;
+      preservesPitch: boolean;
+      currentTime: number;
+      onended: (() => void) | null;
+      onerror: (() => void) | null;
+      onloadedmetadata: (() => void) | null;
+      setAttribute: ReturnType<typeof vi.fn>;
+      pause: ReturnType<typeof vi.fn>;
+      play: ReturnType<typeof vi.fn>;
+    }> = [];
+    const audioPlaySpy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'Audio',
+      vi.fn(function FakeAudio(this: (typeof createdAudios)[number]) {
+        this.preload = '';
+        this.src = '';
+        this.defaultPlaybackRate = 1;
+        this.playbackRate = 1;
+        this.preservesPitch = false;
+        this.currentTime = 0;
+        this.onended = null;
+        this.onerror = null;
+        this.onloadedmetadata = null;
+        this.setAttribute = vi.fn();
+        this.pause = vi.fn();
+        this.play = audioPlaySpy;
+        createdAudios.push(this);
+      })
+    );
+
+    const player = new WebPlayer();
+    player.unlock();
+    expect(createdAudios).toHaveLength(1);
+    expect(createdAudios[0].preload).toBe('auto');
+    expect(createdAudios[0].src.startsWith('data:audio/wav;base64,')).toBe(true);
+    expect(audioPlaySpy).toHaveBeenCalledTimes(1);
+
+    await Promise.resolve();
+    player.setExternalSynthesizer(async () => ({
+      base64: 'UklGRg==',
+      mimeType: 'audio/wav',
+    }));
+    const onStart = vi.fn();
+    const promise = player.speakText('After unlock', 'en-US', { rate: 0.9, onStart });
+    await vi.waitFor(() => {
+      expect(onStart).toHaveBeenCalledTimes(1);
+    });
+    expect(createdAudios).toHaveLength(1);
+    expect(createdAudios[0].preservesPitch).toBe(true);
+    expect(createdAudios[0].playbackRate).toBe(0.9);
+    createdAudios[0].onended?.();
+    await promise;
+  });
+
+  it('stop() interrupts HTMLAudioElement playback cleanly without falling back', async () => {
+    const audioRef: {
+      current: {
+        preload: string;
+        src: string;
+        defaultPlaybackRate: number;
+        playbackRate: number;
+        preservesPitch: boolean;
+        currentTime: number;
+        onended: (() => void) | null;
+        onerror: (() => void) | null;
+        onloadedmetadata: (() => void) | null;
+        setAttribute: ReturnType<typeof vi.fn>;
+        pause: ReturnType<typeof vi.fn>;
+        play: ReturnType<typeof vi.fn>;
+      } | null;
+    } = { current: null };
+    const audioPlaySpy = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal(
+      'Audio',
+      vi.fn(function FakeAudio(this: NonNullable<typeof audioRef.current>) {
+        this.preload = '';
+        this.src = '';
+        this.defaultPlaybackRate = 1;
+        this.playbackRate = 1;
+        this.preservesPitch = false;
+        this.currentTime = 0;
+        this.onended = null;
+        this.onerror = null;
+        this.onloadedmetadata = null;
+        this.setAttribute = vi.fn();
+        this.pause = vi.fn();
+        this.play = audioPlaySpy;
+        audioRef.current = this;
+      })
+    );
+
+    const player = new WebPlayer();
+    player.setExternalSynthesizer(async () => ({
+      base64: 'UklGRg==',
+      mimeType: 'audio/wav',
+    }));
+
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+    const promise = player.speakText('Interrupt me', 'en-US', {
+      rate: 0.95,
+      onStart,
+      onEnd,
+    });
+
+    await vi.waitFor(() => {
+      expect(onStart).toHaveBeenCalledTimes(1);
+    });
+
+    player.stop();
+    await promise;
+
+    expect(audioRef.current?.pause).toHaveBeenCalled();
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(decodeAudioDataSpy).not.toHaveBeenCalled();
+    expect(speakSpy).not.toHaveBeenCalled();
+  });
+
+  it('falls back to AudioContext when HTMLAudioElement play() rejects with NotAllowedError', async () => {
+    const audioPlaySpy = vi
+      .fn()
+      .mockRejectedValue(new DOMException('User gesture required', 'NotAllowedError'));
+    vi.stubGlobal(
+      'Audio',
+      vi.fn(function FakeAudio(this: Record<string, unknown>) {
+        this.preload = '';
+        this.src = '';
+        this.defaultPlaybackRate = 1;
+        this.playbackRate = 1;
+        this.preservesPitch = false;
+        this.currentTime = 0;
+        this.onended = null;
+        this.onerror = null;
+        this.onloadedmetadata = null;
+        this.setAttribute = vi.fn();
+        this.pause = vi.fn();
+        this.play = audioPlaySpy;
+      })
+    );
+
+    const player = new WebPlayer();
+    player.setExternalSynthesizer(async () => ({
+      base64: 'UklGRg==',
+      mimeType: 'audio/wav',
+    }));
+
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+    const promise = player.speakText('AudioContext fallback', 'en-US', {
       rate: 0.75,
       onStart,
       onEnd,
@@ -215,30 +455,35 @@ describe('WebPlayer', () => {
     await vi.waitFor(() => {
       expect(sourceStartSpy).toHaveBeenCalledTimes(1);
     });
+    expect(audioPlaySpy).toHaveBeenCalled();
     expect(decodeAudioDataSpy).toHaveBeenCalledTimes(1);
     expect(createdSources[0]?.playbackRate.value).toBe(0.75);
     expect(onStart).toHaveBeenCalledTimes(1);
-    expect(onEnd).not.toHaveBeenCalled();
     expect(speakSpy).not.toHaveBeenCalled();
 
     createdSources[0]?.onended?.();
     await promise;
     expect(onEnd).toHaveBeenCalledTimes(1);
-    expect(speakSpy).not.toHaveBeenCalled();
   });
 
-  it('falls back to speechSynthesis when decodeAudioData and Audio.play() fail with NotAllowedError', async () => {
+  it('falls back to speechSynthesis when HTMLAudioElement and AudioContext both fail', async () => {
     decodeAudioDataSpy.mockRejectedValueOnce(new Error('Decode failed'));
     const audioPlaySpy = vi
       .fn()
-      .mockRejectedValueOnce(new DOMException('User gesture required', 'NotAllowedError'));
+      .mockRejectedValue(new DOMException('User gesture required', 'NotAllowedError'));
     vi.stubGlobal(
       'Audio',
       vi.fn(function FakeAudio(this: Record<string, unknown>) {
+        this.preload = '';
+        this.src = '';
+        this.defaultPlaybackRate = 1;
         this.playbackRate = 1;
+        this.preservesPitch = false;
         this.currentTime = 0;
         this.onended = null;
         this.onerror = null;
+        this.onloadedmetadata = null;
+        this.setAttribute = vi.fn();
         this.pause = vi.fn();
         this.play = audioPlaySpy;
       })
@@ -252,8 +497,33 @@ describe('WebPlayer', () => {
 
     await player.speakText('Fallback please', 'en-US', { rate: 1.0 });
 
+    expect(audioPlaySpy).toHaveBeenCalled();
     expect(decodeAudioDataSpy).toHaveBeenCalledTimes(1);
-    expect(audioPlaySpy).toHaveBeenCalledTimes(1);
+    expect(speakSpy).toHaveBeenCalledTimes(1);
+
+    // Also verify suspended AudioContext times out after 250ms and falls back to speechSynthesis.
+    speakSpy.mockClear();
+    decodeAudioDataSpy.mockClear();
+    fakeAudioContextCtor.mockImplementationOnce(function SuspendedAudioContext(
+      this: Record<string, unknown>
+    ) {
+      this.sampleRate = 24000;
+      this.state = 'suspended';
+      this.destination = {};
+      this.resume = vi.fn(() => new Promise<void>(() => {}));
+      this.decodeAudioData = decodeAudioDataSpy;
+    });
+    const suspendedPlayer = new WebPlayer();
+    suspendedPlayer.setExternalSynthesizer(async () => ({
+      base64: 'UklGRg==',
+      mimeType: 'audio/wav',
+    }));
+    const suspendedPromise = suspendedPlayer.speakText('Suspended fallback', 'en-US', {
+      rate: 1.0,
+    });
+    await vi.advanceTimersByTimeAsync(250);
+    await suspendedPromise;
+    expect(decodeAudioDataSpy).not.toHaveBeenCalled();
     expect(speakSpy).toHaveBeenCalledTimes(1);
   });
 });

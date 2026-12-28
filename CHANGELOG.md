@@ -2,6 +2,10 @@
 
 LingoPace（旧名: KoeTalk）の主な変更履歴です。詳細は `git log` を参照してください。
 
+## v0.18.1（2026-12-28）
+- 高音質 AI 音声で再生速度を変えると音のピッチが変わってしまう問題を修正：優先再生を `AudioBufferSourceNode` から事前アンロック済みの再利用 `HTMLAudioElement`（`preservesPitch = true`・`Blob` URL）へ切り替え、速度変更時（`0.75x` / `0.9x` / `0.95x` / `1.15x`）でも自然な音程を保つように改善。
+- `HTMLAudioElement` が再生できない場合のフォールバックとして `AudioContext`（`resume` 250ms タイムアウト付き）→ ブラウザ標準音声の順序を維持。
+
 ## v0.18.0（2026-12-28）
 - 高音質 AI 音声で「お手本を聞く」押下時に無音になる問題へ対応：アンロック済み `AudioContext`（`decodeAudioData` + `AudioBufferSourceNode`）再生を優先し、失敗・自動再生ブロック時は `<audio>` → ブラウザ標準音声へ確実にフォールバックするよう改善。
 - Gemini TTS モデルを `gemini-3.8-flash-lite-tts` へ更新（404 時は `gemini-2.5-flash-preview-tts` へ自動フォールバック、ネイティブ WAV はそのまま再生）、8 秒タイムアウト（`AbortController`）、同一文の同時リクエスト統合を追加。
