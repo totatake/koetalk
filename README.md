@@ -1,57 +1,90 @@
 # LingoPace — 挫折しない初心者向け AI 英会話 PWA
 
 発話量重視の 3 ステップ UX と、**完全ローカル保存（IndexedDB）**・**Ports & Adapters 設計**を備えた AI 英会話 Web アプリ（PWA）です。  
-将来的に React Native（Expo）へ移行するときも、ビジネスロジックと Gemini 連携コードをそのまま再利用できる構成になっています。
+将来的に React Native（Expo）へ移行するときも、ビジネスロジック（`src/core/`）とポート契約（`src/ports/`）をそのまま再利用できます。
+
+- **ライブアプリ**: https://totatake.github.io/lingopace/ （旧名: KoeTalk）
+- **現在バージョン**: `v0.16.0`（Service Worker キャッシュ `v16`）
 
 ---
 
-## 主な特徴（3 ステップ UX）
+## 主な特徴
 
-1. **Step 1：音読ウォームアップ**  
-   シチュエーションごとに定番フレーズを 3〜4 個提示。お手本音声（通常 / `0.75x`）を聞いて声に出すだけの準備ステップで、会話開始のハードルを下げます。
-2. **Step 2：日本語ヘルプ付きロールプレイ（Push-to-Talk）**  
-   - 押している間だけ録音（長押し / タップ切替・キーボード入力フォールバック対応）。
-   - 英語が出てこないときは **日本語のまま話して（または入力して）OK**。AI が自動的に **コーチモード** へ切り替わり、「簡単な表現」「自然な表現」の 2 案を提示してリピートを促します。
-   - 回答ヒントチップ（タップで発音再生）、文法・言い換えフィードバック、字幕ブラー切替、日本語訳切替、音声速度調整を搭載。
-3. **Step 3：詰まった表現だけの「3分復習」**  
-   コーチモードを使った表現や保存した表現を端末内に自動蓄積し、間隔反復（SRS）で次回 3 問だけ瞬発リトライできます。
+### 3 ステップ UX
+1. **Step 1：音読ウォームアップ & 30 秒パターン 5 連発**  
+   既製 19 シナリオ（日常・旅行・ビジネス・フリートーク）と自作シナリオごとに、定番フレーズ音読（通常 / `0.75x`・自己録音チェック）および 1 つの型を単語差替で連続発話する瞬発ドリルを提供します。
+2. **Step 2：日本語ヘルプ付きロールプレイ**  
+   - 録音入力は **長押し (Hold)**・**タップ切替 (Toggle)**・**ハンズフリー (VAD 自動無音検知)** の 3 方式に対応（テキスト入力フォールバックあり）。
+   - 英語が出てこないときは **日本語のまま話して OK**。AI が自動的に **コーチモード** へ切り替わり、「簡単な表現」「自然な表現」の 2 案を提示してリピート復帰を促します。
+   - **言い直し（ターン巻き戻し）・反復練習モード**、**英語字幕の表示/再非表示切替**、**ミッションチェックリスト**、終了時の **「今日の学び 3 点まとめ」**、**認識結果の忠実表示・自己再生・発音矯正** を搭載。
+   - 日本語 1 行入力からの **自分専用カスタムシナリオ生成** にも対応。
+3. **Step 3：FSRS 3 分復習 & アプリ内学習カレンダー**  
+   コーチモードで詰まった表現を自動蓄積し、科学的間隔反復アルゴリズム（**FSRS**）で最適な復習間隔を算出します。外部カレンダーを汚さず、アプリ内の月間カレンダー・1 日目標バー・90 日ヒートマップ・苦手発音集計で学習を継続できます。ロールプレイ開始時には要復習表現と苦手発音をシステムプロンプトへ裏側で自動注入します。
 
----
-
-## プライバシーとローカルファースト設計
-
-- **データはすべて端末内保存**: フレーズ帳・会話履歴・設定（APIキー含む）はブラウザの **IndexedDB** のみに保存されます（バックエンド DB や外部トラッキングは一切使用しません）。
-- **バックアップ / 復元（JSON）**: 設定画面からフレーズ帳・会話履歴・表示設定を JSON ファイルとして書き出し／復元できます。重複は自動でマージされます。  
-  **Gemini API キーは安全のためバックアップ JSON には含まれません。**
-- **デモモード対応**: API キー未設定の状態でも、コーチモード・リピート復帰・3分復習を一通り体験できます。
-- **音声パイプライン**: `MediaRecorder` で録音した音声（Base64 + 正規化 MIME タイプ）を Gemini API へ直接送信し、Structured Outputs（JSON スキーマ固定）で文字起こし・モード判定・返答・添削・抽出フレーズを 1 リクエストで取得します。
+### マルチ AI プロバイダ & 高音質 AI TTS
+- **対応プロバイダ**: Gemini / OpenAI / OpenAI 互換（Tailscale `serve` 経由の自宅 AI・Groq・OpenRouter 等）/ Anthropic Claude / 端末内蔵 AI（Gemini Nano 等）/ API キー不要のデモモード
+- **読み上げ音声**: ブラウザ標準音声に加え、設定 1 項目で高音質 AI 音声（Gemini TTS PCM16→WAV / OpenAI 互換 `/audio/speech`、LRU 30 件キャッシュ・失敗時自動フォールバック）を選択可能
 
 ---
 
-## アーキテクチャ（Ports & Adapters）
+## プライバシー・ローカルファースト設計
+
+- **データはすべて端末内保存**: フレーズ帳・会話履歴・自作シナリオ・設定（API キー含む）は端末の **IndexedDB**（`koetalk_db`・旧名互換維持）のみに保存します。バックエンド DB や外部トラッキングは一切使用しません。
+- **異環境・異バージョン対応のバックアップ JSON マージ**: 設定画面から複数ファイルをまとめて選択し、重複排除・復習履歴優先統合で安全にマージできます（既定では現在の端末設定を維持、旧 `koetalk-backup` 形式も互換）。
+- **秘匿情報の完全除外**: すべての API キー・Google Drive クライアント ID・最終同期時刻・生音声データはバックアップ JSON および Google Drive 同期（`drive.appdata` / `drive.file`）に一切含まれません。
+- **BYOK（Bring Your Own Key）**: ご自身の API キーを端末内に入力して利用する方式です。キーをコードやリポジトリに含める必要はありません。
+
+---
+
+## ドキュメント
+
+- [要件定義書（docs/requirements.md）](./docs/requirements.md) — 機能要件（FR-01〜12）・非機能要件（NFR-01〜06）
+- [アーキテクチャ設計書（docs/architecture.md）](./docs/architecture.md) — Ports & Adapters 構成・データフロー・永続化・PWA 戦略
+- [ADR 一覧（docs/adr/README.md）](./docs/adr/README.md) — 設計判断の記録（ADR-0001〜0007）
+- [ロードマップ（ROADMAP.md）](./ROADMAP.md) — フェーズ構成と引き算の原則
+- [変更履歴（CHANGELOG.md）](./CHANGELOG.md) — リリース履歴
+
+---
+
+## ディレクトリ構成（Ports & Adapters）
 
 ```text
+docs/
+├── requirements.md        # 要件定義書
+├── architecture.md        # アーキテクチャ設計書
+└── adr/                   # Architecture Decision Records（ADR-0001〜0007）
+
 src/
 ├── core/                  # 純粋な TypeScript（React・ブラウザ API 非依存）
-│   ├── backup/            # JSON バックアップ生成・検証・マージ
-│   ├── conversation/      # ロールプレイ ⇄ コーチモード ステートマシン
+│   ├── ai/                # マルチプロバイダ・TTS（PCM16→WAV/LRU）・正規化・STTユーティリティ
+│   ├── analytics/         # 学習統計（ヒートマップ・苦手発音）・月間カレンダー計算
+│   ├── audio/             # ハンズフリー VAD 無音検知ステートマシン
+│   ├── backup/            # JSON バックアップ生成・検証・異バージョン複数ファイルマージ
+│   ├── conversation/      # ステートマシン（巻き戻し・反復）・ミッションまとめ・自動循環
 │   ├── gemini/            # Gemini REST クライアント・プロンプト・JSON スキーマ・デモ実装
-│   ├── phrasebook/        # 重複排除・3 問復習キュー・間隔反復（SRS）
-│   ├── scenarios/         # 日常初級中心のシナリオ定義
-│   └── __tests__/         # 単体テスト + 依存境界テスト（architecture.test.ts）
+│   ├── phrasebook/        # FSRS 間隔反復・フレーズ帳重複排除・3 問復習キュー
+│   ├── pronunciation/     # 音読ウォームアップ単語一致判定
+│   ├── scenarios/         # 既製 19 シナリオ・1 行シナリオ生成・30 秒パターン反復
+│   ├── sync/              # Google Drive ローカル優先差分マージ同期
+│   ├── types.ts           # 共通データ型・DEFAULT_SETTINGS
+│   ├── version.ts         # アプリバージョン・SW キャッシュバージョン定義
+│   └── __tests__/         # 単体テスト + 境界テスト（architecture.test.ts）+ バージョン同期テスト
 ├── ports/                 # プラットフォーム依存機能のインターフェース
-│   ├── AudioRecorder.ts
 │   ├── AudioPlayer.ts
+│   ├── AudioRecorder.ts
+│   ├── LocalAi.ts
+│   ├── SpeechRecognizer.ts
 │   └── Storage.ts
 ├── adapters/web/          # PWA / ブラウザ向け実装（将来 adapters/native/ を追加可能）
-│   ├── WebRecorder.ts
+│   ├── GoogleIdentityAuth.ts
+│   ├── IndexedDbStorage.ts
+│   ├── WebLocalAiRuntime.ts
 │   ├── WebPlayer.ts
-│   └── IndexedDbStorage.ts
+│   ├── WebRecorder.ts
+│   └── WebSpeechRecognizer.ts
 ├── styles/                # Vanilla CSS デザイントークン & グローバルスタイル
 └── ui/                    # React コンポーネント・画面・DI コンテキスト
 ```
-
-`src/core/__tests__/architecture.test.ts` で、`src/core/` と `src/ports/` に React やブラウザグローバルへの依存が混入していないことを自動検証しています。
 
 ---
 
@@ -60,10 +93,10 @@ src/
 ```bash
 npm install      # 依存パッケージのインストール
 npm run dev      # 開発サーバー起動（ローカルでは /api/gemini プロキシを有効化）
-npm test         # Vitest 単体テスト実行
 npm run lint     # Oxlint 静的解析
+npm test         # Vitest 単体テスト実行（境界・バージョン同期テスト含む）
 npm run build    # TypeScript 型チェック & 本番ビルド（dist/）
 ```
 
-> **補足**: 静的サイト（GitHub Pages / Cloudflare Pages 等）へデプロイした場合は `base: './'` と相対パス設定によりそのままサブパス配信にも対応し、ブラウザから Gemini API へ直接通信します（ローカル開発時のみ Vite の `/api/gemini` プロキシを優先します）。  
-> **APIキーの扱い**: 本アプリは BYOK（自分の API キーを端末内に入力して利用する）方式です。API キーをコードやリポジトリに含める必要はありません。
+> **CI/CD**: Pull Request 時は `.github/workflows/ci.yml` で lint / test / build を自動実行し、`main` への push 時は `.github/workflows/deploy-pages.yml` で検証のうえ GitHub Pages へ自動デプロイします。  
+> **補足**: `base: './'` と相対パス設定によりサブパス配信に対応しています。旧 URL（`/koetalk/`）からは自動転送されないため、新 URL https://totatake.github.io/lingopace/ をご利用ください。

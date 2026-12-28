@@ -133,3 +133,15 @@ LingoPace の良さ（軽さ・気楽さ・プライバシー）を損なわな�
 | **Phase 3** | Google Drive 同期（ローカル優先・API キー除外） | Google OAuth クライアント ID | 実装済み |
 | **Phase 4** | ローカル AI 内蔵 ＋ 必要に応じたネイティブ化 | 不要 | PWA版実装済み |
 | **Phase 5** | 音声品質強化・自分専用シーン生成・ミッション・自動循環・ハンズフリー | 任意（TTS 利用時等） | 実装済み |
+
+※Phase 5 以降に、異環境・異バージョン複数バックアップ JSON のマージ（`v0.15.0`）および `LingoPace` へのリブランド（`v0.16.0`）も完了しています。
+
+---
+
+## 関連ドキュメント
+
+- [README.md](./README.md) — プロジェクト概要・セットアップ
+- [要件定義書（docs/requirements.md）](./docs/requirements.md)
+- [アーキテクチャ設計書（docs/architecture.md）](./docs/architecture.md)
+- [ADR 一覧（docs/adr/README.md）](./docs/adr/README.md)
+- [変更履歴（CHANGELOG.md）](./CHANGELOG.md)
