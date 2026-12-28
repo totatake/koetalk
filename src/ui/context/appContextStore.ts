@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { KoeTalkBackupV1 } from '../../core/backup/backup';
+import type { BackupImportItem } from '../../core/backup/backup';
 import type { AiConversationClient } from '../../core/gemini/client';
 import type {
   AppSettings,
@@ -12,6 +12,19 @@ import type { AudioPlayer } from '../../ports/AudioPlayer';
 import type { AudioRecorder } from '../../ports/AudioRecorder';
 import type { LocalAiRuntime } from '../../ports/LocalAi';
 import type { SpeechRecognizer } from '../../ports/SpeechRecognizer';
+
+export type BackupImportOptions = {
+  applyPreferences?: boolean;
+};
+
+export type BackupImportSummary = {
+  addedPhrases: number;
+  updatedPhrases: number;
+  addedSessions: number;
+  addedCustomScenarios: number;
+  appliedPreferences: boolean;
+  fileCount: number;
+};
 
 export type AppContextValue = {
   isReady: boolean;
@@ -40,8 +53,9 @@ export type AppContextValue = {
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   exportBackupJson: () => string;
   importBackupData: (
-    backup: KoeTalkBackupV1
-  ) => Promise<{ addedPhrases: number; addedSessions: number }>;
+    backups: BackupImportItem | BackupImportItem[],
+    options?: BackupImportOptions
+  ) => Promise<BackupImportSummary>;
   syncWithDrive: () => Promise<{
     addedPhrases: number;
     updatedPhrases: number;

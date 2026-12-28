@@ -8,6 +8,7 @@ import type {
   ScenarioCategory,
   SessionRecord,
 } from '../types';
+import { APP_VERSION } from '../version';
 
 export const SECRET_SETTING_KEYS = [
   'geminiApiKey',
@@ -23,6 +24,7 @@ export type BackupPreferences = Omit<AppSettings, (typeof SECRET_SETTING_KEYS)[n
 export type KoeTalkBackupV1 = {
   schema: 'koetalk-backup';
   version: 1;
+  appVersion?: string;
   exportedAt: string;
   phrases: PhraseItem[];
   sessions: SessionRecord[];
@@ -54,64 +56,105 @@ function asMasteryLevel(value: unknown): 0 | 1 | 2 | 3 {
   return 0;
 }
 
-function pickReminderTime(raw: unknown): string {
-  if (typeof raw === 'string' && /^\d{1,2}:\d{2}$/.test(raw.trim())) {
-    return raw.trim();
+export function pickPartialPreferences(raw: unknown): Partial<BackupPreferences> {
+  if (!isRecord(raw)) return {};
+  const result: Partial<BackupPreferences> = {};
+
+  if (
+    typeof raw.aiProvider === 'string' &&
+    VALID_PROVIDERS.has(raw.aiProvider as AppSettings['aiProvider'])
+  ) {
+    result.aiProvider = raw.aiProvider as AppSettings['aiProvider'];
   }
-  return '21:00';
+  if (typeof raw.geminiModel === 'string' && raw.geminiModel.trim()) {
+    result.geminiModel = raw.geminiModel.trim();
+  }
+  if (typeof raw.openaiModel === 'string' && raw.openaiModel.trim()) {
+    result.openaiModel = raw.openaiModel.trim();
+  }
+  if (typeof raw.customBaseUrl === 'string') {
+    result.customBaseUrl = raw.customBaseUrl.trim();
+  }
+  if (typeof raw.customModel === 'string') {
+    result.customModel = raw.customModel.trim();
+  }
+  if (raw.customAudioMode === 'native_audio' || raw.customAudioMode === 'transcribe_then_chat') {
+    result.customAudioMode = raw.customAudioMode;
+  }
+  if (typeof raw.customSttBaseUrl === 'string') {
+    result.customSttBaseUrl = raw.customSttBaseUrl.trim();
+  }
+  if (typeof raw.customSttModel === 'string' && raw.customSttModel.trim()) {
+    result.customSttModel = raw.customSttModel.trim();
+  }
+  if (typeof raw.claudeModel === 'string' && raw.claudeModel.trim()) {
+    result.claudeModel = raw.claudeModel.trim();
+  }
+  if (raw.driveSyncScope === 'file' || raw.driveSyncScope === 'appdata') {
+    result.driveSyncScope = raw.driveSyncScope;
+  }
+  if (typeof raw.speechRate === 'number' && Number.isFinite(raw.speechRate)) {
+    result.speechRate = Math.min(1.5, Math.max(0.6, raw.speechRate));
+  }
+  if (raw.ttsEngine === 'ai' || raw.ttsEngine === 'browser') {
+    result.ttsEngine = raw.ttsEngine;
+  }
+  if (typeof raw.aiTtsVoice === 'string' && raw.aiTtsVoice.trim()) {
+    result.aiTtsVoice = raw.aiTtsVoice.trim();
+  }
+  if (typeof raw.customTtsBaseUrl === 'string') {
+    result.customTtsBaseUrl = raw.customTtsBaseUrl.trim();
+  }
+  if (typeof raw.customTtsModel === 'string' && raw.customTtsModel.trim()) {
+    result.customTtsModel = raw.customTtsModel.trim();
+  }
+  if (typeof raw.showSubtitles === 'boolean') {
+    result.showSubtitles = raw.showSubtitles;
+  }
+  if (typeof raw.showJapaneseTranslation === 'boolean') {
+    result.showJapaneseTranslation = raw.showJapaneseTranslation;
+  }
+  if (typeof raw.autoPlayAiVoice === 'boolean') {
+    result.autoPlayAiVoice = raw.autoPlayAiVoice;
+  }
+  if (raw.pttInputMode === 'toggle' || raw.pttInputMode === 'hold') {
+    result.pttInputMode = raw.pttInputMode;
+  }
+  if (typeof raw.reminderTime === 'string' && /^\d{1,2}:\d{2}$/.test(raw.reminderTime.trim())) {
+    result.reminderTime = raw.reminderTime.trim();
+  }
+  if (typeof raw.dailyGoalMinutes === 'number' && Number.isFinite(raw.dailyGoalMinutes)) {
+    result.dailyGoalMinutes = Math.min(60, Math.max(1, Math.round(raw.dailyGoalMinutes)));
+  }
+
+  return result;
 }
 
 function pickPreferences(raw: unknown): BackupPreferences {
-  const src = isRecord(raw) ? raw : {};
-  const speechRate = asFiniteNumber(src.speechRate, 0.95);
-  const clampedRate = Math.min(1.5, Math.max(0.6, speechRate));
-  const aiProvider =
-    typeof src.aiProvider === 'string' &&
-    VALID_PROVIDERS.has(src.aiProvider as AppSettings['aiProvider'])
-      ? (src.aiProvider as AppSettings['aiProvider'])
-      : 'gemini';
+  const partial = pickPartialPreferences(raw);
 
   return {
-    aiProvider,
-    geminiModel:
-      typeof src.geminiModel === 'string' && src.geminiModel.trim()
-        ? src.geminiModel.trim()
-        : 'gemini-3.5-flash-lite',
-    openaiModel:
-      typeof src.openaiModel === 'string' && src.openaiModel.trim()
-        ? src.openaiModel.trim()
-        : 'gpt-4o-mini',
-    customBaseUrl: typeof src.customBaseUrl === 'string' ? src.customBaseUrl.trim() : '',
-    customModel: typeof src.customModel === 'string' ? src.customModel.trim() : '',
-    customAudioMode: src.customAudioMode === 'native_audio' ? 'native_audio' : 'transcribe_then_chat',
-    customSttBaseUrl: typeof src.customSttBaseUrl === 'string' ? src.customSttBaseUrl.trim() : '',
-    customSttModel:
-      typeof src.customSttModel === 'string' && src.customSttModel.trim()
-        ? src.customSttModel.trim()
-        : 'whisper-1',
-    claudeModel:
-      typeof src.claudeModel === 'string' && src.claudeModel.trim()
-        ? src.claudeModel.trim()
-        : 'claude-sonnet-4-20250514',
-    driveSyncScope: src.driveSyncScope === 'file' ? 'file' : 'appdata',
-    speechRate: clampedRate,
-    ttsEngine: src.ttsEngine === 'ai' ? 'ai' : 'browser',
-    aiTtsVoice:
-      typeof src.aiTtsVoice === 'string' && src.aiTtsVoice.trim()
-        ? src.aiTtsVoice.trim()
-        : 'auto',
-    customTtsBaseUrl: typeof src.customTtsBaseUrl === 'string' ? src.customTtsBaseUrl.trim() : '',
-    customTtsModel:
-      typeof src.customTtsModel === 'string' && src.customTtsModel.trim()
-        ? src.customTtsModel.trim()
-        : 'tts-1',
-    showSubtitles: typeof src.showSubtitles === 'boolean' ? src.showSubtitles : true,
-    showJapaneseTranslation:
-      typeof src.showJapaneseTranslation === 'boolean' ? src.showJapaneseTranslation : true,
-    autoPlayAiVoice: typeof src.autoPlayAiVoice === 'boolean' ? src.autoPlayAiVoice : true,
-    pttInputMode: src.pttInputMode === 'toggle' ? 'toggle' : 'hold',
-    reminderTime: pickReminderTime(src.reminderTime),
-    dailyGoalMinutes: Math.min(60, Math.max(1, Math.round(asFiniteNumber(src.dailyGoalMinutes, 5)))),
+    aiProvider: partial.aiProvider ?? 'gemini',
+    geminiModel: partial.geminiModel ?? 'gemini-3.5-flash-lite',
+    openaiModel: partial.openaiModel ?? 'gpt-4o-mini',
+    customBaseUrl: partial.customBaseUrl ?? '',
+    customModel: partial.customModel ?? '',
+    customAudioMode: partial.customAudioMode ?? 'transcribe_then_chat',
+    customSttBaseUrl: partial.customSttBaseUrl ?? '',
+    customSttModel: partial.customSttModel ?? 'whisper-1',
+    claudeModel: partial.claudeModel ?? 'claude-sonnet-4-20250514',
+    driveSyncScope: partial.driveSyncScope ?? 'appdata',
+    speechRate: partial.speechRate ?? 0.95,
+    ttsEngine: partial.ttsEngine ?? 'browser',
+    aiTtsVoice: partial.aiTtsVoice ?? 'auto',
+    customTtsBaseUrl: partial.customTtsBaseUrl ?? '',
+    customTtsModel: partial.customTtsModel ?? 'tts-1',
+    showSubtitles: partial.showSubtitles ?? true,
+    showJapaneseTranslation: partial.showJapaneseTranslation ?? true,
+    autoPlayAiVoice: partial.autoPlayAiVoice ?? true,
+    pttInputMode: partial.pttInputMode ?? 'hold',
+    reminderTime: partial.reminderTime ?? '21:00',
+    dailyGoalMinutes: partial.dailyGoalMinutes ?? 5,
   };
 }
 
@@ -340,6 +383,7 @@ export function createBackupPayload(
   return {
     schema: 'koetalk-backup',
     version: 1,
+    appVersion: APP_VERSION,
     exportedAt: now.toISOString(),
     phrases: data.phrases,
     sessions: data.sessions,
@@ -382,9 +426,11 @@ export function serializeBackup(
   return JSON.stringify(createBackupPayload(data, now), null, 2);
 }
 
-export function parseBackupJson(
-  rawText: string
-): { ok: true; data: KoeTalkBackupV1 } | { ok: false; error: string } {
+export type ParsedBackupResult =
+  | { ok: true; data: KoeTalkBackupV1; explicitPreferences: Partial<BackupPreferences> }
+  | { ok: false; error: string };
+
+export function parseBackupJson(rawText: string): ParsedBackupResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
@@ -435,12 +481,17 @@ export function parseBackupJson(
         .map((item) => normalizeCustomScenario(item, fallbackTime))
         .filter((item): item is Scenario => item !== null)
     : undefined;
+  const appVersion =
+    typeof parsed.appVersion === 'string' && parsed.appVersion.trim()
+      ? parsed.appVersion.trim()
+      : undefined;
 
   return {
     ok: true,
     data: {
       schema: 'koetalk-backup',
       version: 1,
+      ...(appVersion ? { appVersion } : {}),
       exportedAt:
         typeof parsed.exportedAt === 'string' && parsed.exportedAt
           ? parsed.exportedAt
@@ -450,6 +501,7 @@ export function parseBackupJson(
       ...(customScenarios ? { customScenarios } : {}),
       preferences: pickPreferences(parsed.preferences),
     },
+    explicitPreferences: pickPartialPreferences(parsed.preferences),
   };
 }
 
@@ -481,17 +533,19 @@ export function mergeRestoredPhrases(
       incomingReviewed > currentReviewed ||
       (incomingReviewed === currentReviewed && item.reviewCount > current.reviewCount);
 
-    const base = preferIncomingReview ? item : current;
+    const primary = preferIncomingReview ? item : current;
+    const secondary = preferIncomingReview ? current : item;
     merged[idx] = {
       ...current,
-      japanese: item.japanese || current.japanese,
-      simpleAlternative: item.simpleAlternative || current.simpleAlternative,
-      nuanceNote: item.nuanceNote || current.nuanceNote,
-      lastReviewedAt: base.lastReviewedAt,
-      nextReviewAt: base.nextReviewAt,
-      reviewCount: base.reviewCount,
-      masteryLevel: base.masteryLevel,
-      fsrs: base.fsrs ?? current.fsrs ?? item.fsrs,
+      japanese: primary.japanese || secondary.japanese,
+      simpleAlternative: primary.simpleAlternative || secondary.simpleAlternative,
+      nuanceNote: primary.nuanceNote || secondary.nuanceNote,
+      createdAt: Math.min(current.createdAt, item.createdAt),
+      lastReviewedAt: primary.lastReviewedAt,
+      nextReviewAt: primary.nextReviewAt,
+      reviewCount: primary.reviewCount,
+      masteryLevel: primary.masteryLevel,
+      fsrs: primary.fsrs ?? secondary.fsrs,
     };
     updatedCount += 1;
   }
@@ -540,4 +594,89 @@ export function mergeRestoredCustomScenarios(
 
   const merged = Array.from(byId.values()).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
   return { merged, addedCount };
+}
+
+export type BackupImportItem = {
+  data: KoeTalkBackupV1;
+  explicitPreferences?: Partial<BackupPreferences>;
+};
+
+export type MergeBackupBatchResult = {
+  phrases: PhraseItem[];
+  sessions: SessionRecord[];
+  customScenarios: Scenario[];
+  mergedPreferencesPatch: Partial<BackupPreferences>;
+  addedPhrases: number;
+  updatedPhrases: number;
+  addedSessions: number;
+  addedCustomScenarios: number;
+  fileCount: number;
+};
+
+export function mergeBackupBatch(
+  current: {
+    phrases: PhraseItem[];
+    sessions: SessionRecord[];
+    customScenarios: Scenario[];
+  },
+  backups: BackupImportItem[]
+): MergeBackupBatchResult {
+  const sortedBackups = [...backups].sort((a, b) => {
+    const aTs = Date.parse(a.data.exportedAt) || 0;
+    const bTs = Date.parse(b.data.exportedAt) || 0;
+    return aTs - bTs;
+  });
+
+  const existingPhraseKeys = new Set(
+    current.phrases.map((phrase) => normalizePhraseKeyForMerge(phrase.english))
+  );
+  const updatedExistingPhraseKeys = new Set<string>();
+
+  let phrases = current.phrases;
+  let sessions = current.sessions;
+  let customScenarios = current.customScenarios;
+  let mergedPreferencesPatch: Partial<BackupPreferences> = {};
+  let addedPhrases = 0;
+  let addedSessions = 0;
+  let addedCustomScenarios = 0;
+
+  for (const item of sortedBackups) {
+    for (const phrase of item.data.phrases) {
+      const key = normalizePhraseKeyForMerge(phrase.english);
+      if (existingPhraseKeys.has(key)) {
+        updatedExistingPhraseKeys.add(key);
+      }
+    }
+
+    const phraseResult = mergeRestoredPhrases(phrases, item.data.phrases);
+    phrases = phraseResult.merged;
+    addedPhrases += phraseResult.addedCount;
+
+    const sessionResult = mergeRestoredSessions(sessions, item.data.sessions);
+    sessions = sessionResult.merged;
+    addedSessions += sessionResult.addedCount;
+
+    const scenarioResult = mergeRestoredCustomScenarios(
+      customScenarios,
+      item.data.customScenarios ?? []
+    );
+    customScenarios = scenarioResult.merged;
+    addedCustomScenarios += scenarioResult.addedCount;
+
+    const partialPrefs =
+      item.explicitPreferences ?? pickPartialPreferences(item.data.preferences);
+    mergedPreferencesPatch = { ...mergedPreferencesPatch, ...partialPrefs };
+  }
+
+  return {
+    phrases,
+    sessions,
+    customScenarios,
+    mergedPreferencesPatch,
+    addedPhrases,
+    updatedPhrases: updatedExistingPhraseKeys.size,
+    addedSessions,
+    addedCustomScenarios,
+    fileCount: backups.length,
+  };
 }

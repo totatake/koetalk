@@ -13,11 +13,9 @@ import {
 import { AiTtsSynthesizer, resolveAiTtsConfig } from '../../core/ai/ttsSynthesizer';
 import {
   createBackupPayload,
-  mergeRestoredCustomScenarios,
-  mergeRestoredPhrases,
-  mergeRestoredSessions,
+  mergeBackupBatch,
   serializeBackup,
-  type KoeTalkBackupV1,
+  type BackupImportItem,
 } from '../../core/backup/backup';
 import {
   DEFAULT_GEMINI_BASE_URL,
@@ -247,48 +245,67 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const importBackupData = useCallback(
-    async (backup: KoeTalkBackupV1) => {
-      const phraseResult = mergeRestoredPhrases(phrasesRef.current, backup.phrases);
-      const sessionResult = mergeRestoredSessions(sessionsRef.current, backup.sessions);
-      const scenarioResult = mergeRestoredCustomScenarios(
-        customScenariosRef.current,
-        backup.customScenarios ?? []
+    async (
+      backups: BackupImportItem | BackupImportItem[],
+      options?: { applyPreferences?: boolean }
+    ) => {
+      const list = Array.isArray(backups) ? backups : [backups];
+      const result = mergeBackupBatch(
+        {
+          phrases: phrasesRef.current,
+          sessions: sessionsRef.current,
+          customScenarios: customScenariosRef.current,
+        },
+        list
       );
 
-      for (const item of phraseResult.merged) {
+      for (const item of result.phrases) {
         await adapters.storage.savePhrase(item);
       }
-      for (const session of sessionResult.merged) {
+      for (const session of result.sessions) {
         await adapters.storage.saveSession(session);
       }
-      for (const sc of scenarioResult.merged) {
+      for (const sc of result.customScenarios) {
         await adapters.storage.saveCustomScenario(sc);
       }
 
-      // Preserve all device-local API keys while restoring non-secret preferences.
-      const mergedSettings: AppSettings = {
-        ...settingsRef.current,
-        ...backup.preferences,
-        geminiApiKey: settingsRef.current.geminiApiKey,
-        openaiApiKey: settingsRef.current.openaiApiKey,
-        customApiKey: settingsRef.current.customApiKey,
-        claudeApiKey: settingsRef.current.claudeApiKey,
-      };
-      await adapters.storage.saveSettings(mergedSettings);
+      let appliedPreferences = false;
+      if (
+        options?.applyPreferences === true &&
+        Object.keys(result.mergedPreferencesPatch).length > 0
+      ) {
+        // Preserve all device-local secrets and sync metadata while applying explicit preferences only.
+        const mergedSettings: AppSettings = {
+          ...settingsRef.current,
+          ...result.mergedPreferencesPatch,
+          geminiApiKey: settingsRef.current.geminiApiKey,
+          openaiApiKey: settingsRef.current.openaiApiKey,
+          customApiKey: settingsRef.current.customApiKey,
+          claudeApiKey: settingsRef.current.claudeApiKey,
+          googleDriveClientId: settingsRef.current.googleDriveClientId,
+          lastDriveSyncAt: settingsRef.current.lastDriveSyncAt,
+        };
+        await adapters.storage.saveSettings(mergedSettings);
+        settingsRef.current = mergedSettings;
+        setSettings(mergedSettings);
+        appliedPreferences = true;
+      }
 
-      phrasesRef.current = phraseResult.merged;
-      sessionsRef.current = sessionResult.merged;
-      customScenariosRef.current = scenarioResult.merged;
-      settingsRef.current = mergedSettings;
+      phrasesRef.current = result.phrases;
+      sessionsRef.current = result.sessions;
+      customScenariosRef.current = result.customScenarios;
 
-      setPhrases(phraseResult.merged);
-      setSessions(sessionResult.merged);
-      setCustomScenarios(scenarioResult.merged);
-      setSettings(mergedSettings);
+      setPhrases(result.phrases);
+      setSessions(result.sessions);
+      setCustomScenarios(result.customScenarios);
 
       return {
-        addedPhrases: phraseResult.addedCount,
-        addedSessions: sessionResult.addedCount,
+        addedPhrases: result.addedPhrases,
+        updatedPhrases: result.updatedPhrases,
+        addedSessions: result.addedSessions,
+        addedCustomScenarios: result.addedCustomScenarios,
+        appliedPreferences,
+        fileCount: result.fileCount,
       };
     },
     [adapters]

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { testClaudeConnection } from '../../core/ai/claudeClient';
 import { DEFAULT_OPENAI_BASE_URL, testOpenAiCompatibleConnection } from '../../core/ai/openAiClient';
-import { parseBackupJson } from '../../core/backup/backup';
+import { parseBackupJson, type BackupImportItem } from '../../core/backup/backup';
 import {
   DEFAULT_GEMINI_BASE_URL,
   sanitizeApiKey,
@@ -52,6 +52,7 @@ export function SettingsScreen() {
   const {
     phrases,
     sessions,
+    customScenarios,
     settings,
     isLiveMode,
     providerLabel,
@@ -138,6 +139,7 @@ export function SettingsScreen() {
     null
   );
   const [confirmClear, setConfirmClear] = useState(false);
+  const [applyImportedPreferences, setApplyImportedPreferences] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleSaveDriveClientId = async () => {
@@ -305,27 +307,60 @@ export function SettingsScreen() {
   };
 
   const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
     event.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+
+    const validItems: BackupImportItem[] = [];
+    const failures: Array<{ name: string; error: string }> = [];
+
+    for (const file of files) {
+      try {
+        const text = await file.text();
+        const parsed = parseBackupJson(text);
+        if (!parsed.ok) {
+          failures.push({ name: file.name, error: parsed.error });
+          continue;
+        }
+        validItems.push({
+          data: parsed.data,
+          explicitPreferences: parsed.explicitPreferences,
+        });
+      } catch {
+        failures.push({ name: file.name, error: 'ファイルの読み込みに失敗しました。' });
+      }
+    }
+
+    if (validItems.length === 0) {
+      const detail = failures.map((f) => `${f.name}: ${f.error}`).join(' / ');
+      setBackupFeedback({ ok: false, message: detail || '取り込めるファイルがありませんでした。' });
+      return;
+    }
 
     try {
-      const text = await file.text();
-      const parsed = parseBackupJson(text);
-      if (!parsed.ok) {
-        setBackupFeedback({ ok: false, message: parsed.error });
-        return;
-      }
-
-      const { addedPhrases, addedSessions } = await importBackupData(parsed.data);
+      const summary = await importBackupData(validItems, {
+        applyPreferences: applyImportedPreferences,
+      });
+      const parts = [
+        `フレーズ +${summary.addedPhrases}件${summary.updatedPhrases > 0 ? `（重複統合 ${summary.updatedPhrases}件）` : ''}`,
+        `会話履歴 +${summary.addedSessions}件`,
+        `自作シナリオ +${summary.addedCustomScenarios}件`,
+      ];
+      const prefNote = summary.appliedPreferences
+        ? '記載のある設定項目を反映しました（APIキー等は維持）。'
+        : '現在の端末設定とAPIキーは維持しました。';
+      const failedNote =
+        failures.length > 0
+          ? ` ※読み込み失敗（${failures.length}件）: ${failures.map((f) => f.name).join(', ')}`
+          : '';
       setBackupFeedback({
         ok: true,
-        message: `復元完了：フレーズ ${addedPhrases} 件・会話履歴 ${addedSessions} 件を追加しました（重複はスキップ）。`,
+        message: `${summary.fileCount}件をマージ完了：${parts.join('・')}。${prefNote}${failedNote}`,
       });
     } catch {
       setBackupFeedback({
         ok: false,
-        message: 'ファイルの読み込みに失敗しました。',
+        message: 'データのマージ保存に失敗しました。',
       });
     }
   };
@@ -797,8 +832,8 @@ export function SettingsScreen() {
         <h2 className="settings-group__title">ローカルデータ管理（端末内保存）</h2>
 
         <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
-          フレーズ帳 <strong>{phrases.length}</strong> 件 · 会話履歴 <strong>{sessions.length}</strong> 件
-          （この端末のIndexedDBのみに保存）
+          フレーズ帳 <strong>{phrases.length}</strong> 件 · 会話履歴 <strong>{sessions.length}</strong> 件 · 自作シナリオ{' '}
+          <strong>{customScenarios.length}</strong> 件（この端末のIndexedDBのみに保存）
         </p>
 
         <div className="stack-sm">
@@ -817,6 +852,7 @@ export function SettingsScreen() {
             id="import-backup-file"
             type="file"
             accept="application/json,.json"
+            multiple
             style={{ display: 'none' }}
             onChange={(e) => void handleImportFileChange(e)}
           />
@@ -827,12 +863,19 @@ export function SettingsScreen() {
             style={{ width: '100%' }}
             onClick={() => fileInputRef.current?.click()}
           >
-            バックアップJSONから復元
+            バックアップJSONを取り込み・マージ（複数選択可）
           </button>
         </div>
 
+        <ToggleRow
+          id="import-apply-preferences"
+          label="取り込み時に設定（音声・表示等）も反映する"
+          checked={applyImportedPreferences}
+          onChange={setApplyImportedPreferences}
+        />
+
         <p className="field-helper" style={{ marginTop: 0 }}>
-          ※すべてのAPIキー（Gemini・OpenAI・互換・Claude）は安全のためバックアップファイルには含まれません。復元後も端末内のAPIキーは維持されます。
+          ※別端末や旧バージョンのJSONも複数まとめて選択して安全にマージできます。重複フレーズは復習記録が新しい方を優先統合し、APIキーはファイルに含まれず端末内の値を維持します（OFFのままなら現在の端末設定も維持）。
         </p>
 
         {backupFeedback && (
@@ -851,7 +894,7 @@ export function SettingsScreen() {
               type="button"
               className="btn-text"
               style={{ color: 'var(--ink-tertiary)' }}
-              disabled={phrases.length === 0 && sessions.length === 0}
+              disabled={phrases.length === 0 && sessions.length === 0 && customScenarios.length === 0}
               onClick={() => setConfirmClear(true)}
             >
               <TrashIcon size={14} />
