@@ -1,13 +1,15 @@
 import {
+  CURRENT_BACKUP_SCHEMA,
   mergeRestoredCustomScenarios,
   mergeRestoredPhrases,
   mergeRestoredSessions,
   parseBackupJson,
-  type KoeTalkBackupV1,
+  type LingoPaceBackupV1,
 } from '../backup/backup';
 import type { DriveSyncScope } from '../types';
 
-export const DRIVE_SYNC_FILENAME = 'koetalk-sync.json';
+export const DRIVE_SYNC_FILENAME = 'lingopace-sync.json';
+export const LEGACY_DRIVE_SYNC_FILENAME = 'koetalk-sync.json';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -18,15 +20,15 @@ export function getDriveScopeUrl(scope: DriveSyncScope): string {
 }
 
 export type MergeSyncResult = {
-  merged: KoeTalkBackupV1;
+  merged: LingoPaceBackupV1;
   addedPhrases: number;
   updatedPhrases: number;
   addedSessions: number;
 };
 
 export function mergeSyncPayloads(
-  local: KoeTalkBackupV1,
-  remote: KoeTalkBackupV1,
+  local: LingoPaceBackupV1,
+  remote: LingoPaceBackupV1,
   now = new Date()
 ): MergeSyncResult {
   const phraseMerge = mergeRestoredPhrases(local.phrases, remote.phrases);
@@ -42,7 +44,7 @@ export function mergeSyncPayloads(
 
   return {
     merged: {
-      schema: 'koetalk-backup',
+      schema: CURRENT_BACKUP_SCHEMA,
       version: 1,
       exportedAt: now.toISOString(),
       phrases: phraseMerge.merged,
@@ -71,7 +73,7 @@ export async function findDriveSyncFile(
   fetchImpl: FetchLike = (url, init) => fetch(url, init)
 ): Promise<string | null> {
   const spaces = scope === 'appdata' ? 'appDataFolder' : 'drive';
-  const query = `name='${DRIVE_SYNC_FILENAME}' and trashed=false`;
+  const query = `(name='${DRIVE_SYNC_FILENAME}' or name='${LEGACY_DRIVE_SYNC_FILENAME}') and trashed=false`;
   const params = new URLSearchParams({
     spaces,
     q: query,
@@ -88,15 +90,17 @@ export async function findDriveSyncFile(
     throw buildAuthError(res.status);
   }
 
-  const payload = (await res.json()) as { files?: Array<{ id?: string }> };
-  return payload.files?.[0]?.id ?? null;
+  const payload = (await res.json()) as { files?: Array<{ id?: string; name?: string }> };
+  const files = payload.files ?? [];
+  const preferred = files.find((f) => f.name === DRIVE_SYNC_FILENAME);
+  return preferred?.id ?? files[0]?.id ?? null;
 }
 
 export async function downloadDriveSyncFile(
   accessToken: string,
   fileId: string,
   fetchImpl: FetchLike = (url, init) => fetch(url, init)
-): Promise<KoeTalkBackupV1> {
+): Promise<LingoPaceBackupV1> {
   const res = await fetchImpl(
     `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
     {
@@ -142,7 +146,7 @@ export async function uploadDriveSyncFile(
     return existingFileId;
   }
 
-  const boundary = 'koetalk_drive_boundary_v1';
+  const boundary = 'lingopace_drive_boundary_v1';
   const metadata: Record<string, unknown> = {
     name: DRIVE_SYNC_FILENAME,
     mimeType: 'application/json',
@@ -184,7 +188,7 @@ export async function uploadDriveSyncFile(
 }
 
 export type DriveSyncSummary = {
-  mergedPayload: KoeTalkBackupV1;
+  mergedPayload: LingoPaceBackupV1;
   fileId: string;
   syncedAt: string;
   addedPhrases: number;
@@ -196,7 +200,7 @@ export type DriveSyncSummary = {
 export async function syncWithGoogleDrive(options: {
   accessToken: string;
   scope: DriveSyncScope;
-  localPayload: KoeTalkBackupV1;
+  localPayload: LingoPaceBackupV1;
   fetchImpl?: FetchLike;
   now?: Date;
 }): Promise<DriveSyncSummary> {

@@ -1,6 +1,6 @@
 {
-  "name": "KoeTalk - 初心者向けAI英会話",
-  "short_name": "KoeTalk",
+  "name": "LingoPace - 初心者向けAI英会話",
+  "short_name": "LingoPace",
   "description": "音読ウォームアップ・日本語ヘルプ付きロールプレイ・3分復習で挫折しないAI英会話PWA",
   "start_url": "./",
   "scope": "./",

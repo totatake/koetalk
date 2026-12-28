@@ -1,6 +1,7 @@
 import type { AppSettings, PhraseItem, Scenario, SessionRecord } from '../../core/types';
 import type { Storage } from '../../ports/Storage';
 
+// Keep legacy key names intact so existing local data on the same origin migrates seamlessly after renaming to LingoPace.
 const DB_NAME = 'koetalk_db';
 const DB_VERSION = 2;
 const STORE_PHRASES = 'phrases';

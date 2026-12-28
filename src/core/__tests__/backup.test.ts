@@ -81,7 +81,7 @@ describe('Local JSON backup & restore', () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
 
-    expect(parsed.data.schema).toBe('koetalk-backup');
+    expect(parsed.data.schema).toBe('lingopace-backup');
     expect(parsed.data.version).toBe(1);
     expect(parsed.data.appVersion).toBe(APP_VERSION);
     expect(parsed.data.phrases).toHaveLength(1);
@@ -334,9 +334,9 @@ describe('Local JSON backup & restore', () => {
     );
     const newestBackup = parseBackupJson(
       JSON.stringify({
-        schema: 'koetalk-backup',
+        schema: 'lingopace-backup',
         version: 1,
-        appVersion: '0.14.0',
+        appVersion: '0.16.0',
         exportedAt: '2026-12-20T00:00:00.000Z',
         phrases: [
           {
@@ -369,6 +369,8 @@ describe('Local JSON backup & restore', () => {
 
     expect(oldBackup.ok && middleBackup.ok && newestBackup.ok).toBe(true);
     if (!oldBackup.ok || !middleBackup.ok || !newestBackup.ok) return;
+    expect(oldBackup.data.schema).toBe('lingopace-backup');
+    expect(newestBackup.data.schema).toBe('lingopace-backup');
 
     // Pass backups out of chronological order to verify sorting oldest -> newest.
     const batch = mergeBackupBatch(

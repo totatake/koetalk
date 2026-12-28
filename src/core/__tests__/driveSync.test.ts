@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createBackupPayload } from '../backup/backup';
 import {
   DRIVE_SYNC_FILENAME,
+  LEGACY_DRIVE_SYNC_FILENAME,
+  findDriveSyncFile,
   getDriveScopeUrl,
   mergeSyncPayloads,
   syncWithGoogleDrive,
@@ -193,5 +195,32 @@ describe('Google Drive local-first sync', () => {
         fetchImpl: mockFetch,
       })
     ).rejects.toThrow(/認証/);
+  });
+
+  it('falls back to legacy koetalk-sync.json and prefers lingopace-sync.json when both exist', async () => {
+    const legacyOnlyFetch = vi.fn().mockImplementation(async (url: string) => {
+      expect(url).toContain(encodeURIComponent(DRIVE_SYNC_FILENAME));
+      expect(url).toContain(encodeURIComponent(LEGACY_DRIVE_SYNC_FILENAME));
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          files: [{ id: 'legacy-id', name: LEGACY_DRIVE_SYNC_FILENAME }],
+        }),
+      };
+    });
+    expect(await findDriveSyncFile('tok', 'appdata', legacyOnlyFetch)).toBe('legacy-id');
+
+    const bothExistFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        files: [
+          { id: 'legacy-id', name: LEGACY_DRIVE_SYNC_FILENAME },
+          { id: 'new-id', name: DRIVE_SYNC_FILENAME },
+        ],
+      }),
+    });
+    expect(await findDriveSyncFile('tok', 'file', bothExistFetch)).toBe('new-id');
   });
 });

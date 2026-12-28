@@ -12,6 +12,6 @@ describe('App version synchronization', () => {
     const sw = readFileSync(resolve(root, 'public/sw.js'), 'utf8');
 
     expect(pkg.version).toBe(APP_VERSION);
-    expect(sw).toContain(`const CACHE_NAME = 'koetalk-shell-${SW_CACHE_VERSION}';`);
+    expect(sw).toContain(`const CACHE_NAME = 'lingopace-shell-${SW_CACHE_VERSION}';`);
   });
 });

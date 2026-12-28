@@ -1,4 +1,4 @@
-# KoeTalk — 挫折しない初心者向け AI 英会話 PWA
+# LingoPace — 挫折しない初心者向け AI 英会話 PWA
 
 発話量重視の 3 ステップ UX と、**完全ローカル保存（IndexedDB）**・**Ports & Adapters 設計**を備えた AI 英会話 Web アプリ（PWA）です。  
 将来的に React Native（Expo）へ移行するときも、ビジネスロジックと Gemini 連携コードをそのまま再利用できる構成になっています。

@@ -21,8 +21,13 @@ export const SECRET_SETTING_KEYS = [
 
 export type BackupPreferences = Omit<AppSettings, (typeof SECRET_SETTING_KEYS)[number]>;
 
-export type KoeTalkBackupV1 = {
-  schema: 'koetalk-backup';
+export const CURRENT_BACKUP_SCHEMA = 'lingopace-backup' as const;
+export const LEGACY_BACKUP_SCHEMA = 'koetalk-backup' as const;
+export type BackupSchemaId = typeof CURRENT_BACKUP_SCHEMA | typeof LEGACY_BACKUP_SCHEMA;
+const VALID_BACKUP_SCHEMAS = new Set<string>([CURRENT_BACKUP_SCHEMA, LEGACY_BACKUP_SCHEMA]);
+
+export type LingoPaceBackupV1 = {
+  schema: BackupSchemaId;
   version: 1;
   appVersion?: string;
   exportedAt: string;
@@ -31,6 +36,8 @@ export type KoeTalkBackupV1 = {
   customScenarios?: Scenario[];
   preferences: BackupPreferences;
 };
+
+export type KoeTalkBackupV1 = LingoPaceBackupV1;
 
 const VALID_CATEGORIES = new Set<ScenarioCategory>(['daily', 'travel', 'business', 'freetalk']);
 const VALID_LEVELS = new Set<DifficultyLevel>(['beginner', 'intermediate', 'advanced']);
@@ -363,7 +370,7 @@ export function createBackupPayload(
     settings: AppSettings;
   },
   now = new Date()
-): KoeTalkBackupV1 {
+): LingoPaceBackupV1 {
   const {
     geminiApiKey: _omitGemini,
     openaiApiKey: _omitOpenAi,
@@ -381,7 +388,7 @@ export function createBackupPayload(
   void _omitLastDriveSync;
 
   return {
-    schema: 'koetalk-backup',
+    schema: CURRENT_BACKUP_SCHEMA,
     version: 1,
     appVersion: APP_VERSION,
     exportedAt: now.toISOString(),
@@ -427,7 +434,7 @@ export function serializeBackup(
 }
 
 export type ParsedBackupResult =
-  | { ok: true; data: KoeTalkBackupV1; explicitPreferences: Partial<BackupPreferences> }
+  | { ok: true; data: LingoPaceBackupV1; explicitPreferences: Partial<BackupPreferences> }
   | { ok: false; error: string };
 
 export function parseBackupJson(rawText: string): ParsedBackupResult {
@@ -437,7 +444,7 @@ export function parseBackupJson(rawText: string): ParsedBackupResult {
   } catch {
     return {
       ok: false,
-      error: 'JSONファイルの形式が正しくありません。KoeTalkから書き出したファイルを選択してください。',
+      error: 'JSONファイルの形式が正しくありません。LingoPace（旧KoeTalk）から書き出したファイルを選択してください。',
     };
   }
 
@@ -448,10 +455,10 @@ export function parseBackupJson(rawText: string): ParsedBackupResult {
     };
   }
 
-  if (parsed.schema !== 'koetalk-backup') {
+  if (typeof parsed.schema !== 'string' || !VALID_BACKUP_SCHEMAS.has(parsed.schema)) {
     return {
       ok: false,
-      error: 'KoeTalkのバックアップファイルではないようです（schema不一致）。',
+      error: 'LingoPace（旧KoeTalk）のバックアップファイルではないようです（schema不一致）。',
     };
   }
 
@@ -489,7 +496,7 @@ export function parseBackupJson(rawText: string): ParsedBackupResult {
   return {
     ok: true,
     data: {
-      schema: 'koetalk-backup',
+      schema: CURRENT_BACKUP_SCHEMA,
       version: 1,
       ...(appVersion ? { appVersion } : {}),
       exportedAt:
@@ -597,7 +604,7 @@ export function mergeRestoredCustomScenarios(
 }
 
 export type BackupImportItem = {
-  data: KoeTalkBackupV1;
+  data: LingoPaceBackupV1;
   explicitPreferences?: Partial<BackupPreferences>;
 };
 

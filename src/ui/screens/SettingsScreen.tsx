@@ -45,7 +45,7 @@ function buildBackupFilename(now = new Date()): string {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
-  return `koetalk-backup-${year}-${month}-${day}.json`;
+  return `lingopace-backup-${year}-${month}-${day}.json`;
 }
 
 export function SettingsScreen() {
@@ -1276,7 +1276,7 @@ export function SettingsScreen() {
           </strong>
         </div>
         <p className="field-helper" style={{ marginTop: 0 }}>
-          KoeTalkはPorts &amp; Adapters設計（<code>src/core/</code>・<code>src/ports/</code>）で構築されているため、会話ロジック・マルチAI連携・FSRSフレーズ帳ロジックをそのままReact Native (Expo)アプリへ再利用できます。
+          LingoPaceはPorts &amp; Adapters設計（<code>src/core/</code>・<code>src/ports/</code>）で構築されているため、会話ロジック・マルチAI連携・FSRSフレーズ帳ロジックをそのままReact Native (Expo)アプリへ再利用できます。
         </p>
       </section>
     </main>

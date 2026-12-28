@@ -30,7 +30,7 @@ function AppShell() {
         <div className="app-frame" style={{ alignItems: 'center', justifyContent: 'center' }}>
           <img
             src="./icons/icon-192.png"
-            alt="KoeTalk"
+            alt="LingoPace"
             width={56}
             height={56}
             style={{ borderRadius: 16, boxShadow: 'var(--shadow-sm)' }}

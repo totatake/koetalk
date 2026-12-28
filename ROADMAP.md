@@ -1,6 +1,6 @@
-# KoeTalk 将来構想・ロードマップ
+# LingoPace 将来構想・ロードマップ
 
-KoeTalk は **Ports & Adapters 構成**（ビジネスロジック `src/core/` と外部入出力 `src/ports/`・`src/adapters/` の分離）で設計されているため、現在のローカル完結型 PWA を壊さずに段階的に機能を拡張できます。
+LingoPace は **Ports & Adapters 構成**（ビジネスロジック `src/core/` と外部入出力 `src/ports/`・`src/adapters/` の分離）で設計されているため、現在のローカル完結型 PWA を壊さずに段階的に機能を拡張できます。
 
 ---
 
@@ -55,7 +55,7 @@ IndexedDB に蓄積された `SessionRecord`・`PhraseItem`・`PronunciationIssu
 - **`tailscale funnel` は使用せず、`tailscale serve` のみを使う**（インターネット非公開・Tailnet 端末限定）。
 - Tailscale の MagicDNS ＋ HTTPS Certificates で `https://<pc名>.<tailnet名>.ts.net`（正規 HTTPS 証明書付き）を発行し、Mixed Content を回避する。
 - **方式 A（GitHub Pages 版を維持）**: `tailscale serve` ＋ 軽量リバースプロキシ（Caddy 等）で `https://totatake.github.io` 向け CORS・`Access-Control-Allow-Private-Network: true`・Bearer 認証を付与して自宅 AI を公開。自宅 PC 停止時は Gemini 等へ即切替。
-- **方式 B（同一オリジン配信）**: `tailscale serve` 上で KoeTalk の `dist/` と `/api/llm/` を同一オリジンで配信し、CORS / Private Network Access 問題を根本回避する。
+- **方式 B（同一オリジン配信）**: `tailscale serve` 上で LingoPace の `dist/` と `/api/llm/` を同一オリジンで配信し、CORS / Private Network Access 問題を根本回避する。
 - **ハイブリッド運用**: 普段の会話・復習は自宅 AI（OpenAI 互換 `/v1/audio/transcriptions` ＋ `/v1/chat/completions`）、細かな発音矯正が必要な場面だけクラウド（Gemini）へ切り替える。
 
 ---
@@ -116,7 +116,7 @@ IndexedDB に蓄積された `SessionRecord`・`PhraseItem`・`PronunciationIssu
 - 優先度：**中（習慣化・瞬発力強化に有効）**
 
 ### 引き算の原則（あえてやらないこと）
-KoeTalk の良さ（軽さ・気楽さ・プライバシー）を損なわないため、以下は導入しない。
+LingoPace の良さ（軽さ・気楽さ・プライバシー）を損なわないため、以下は導入しない。
 - **過剰なゲーミフィケーション**: ランキング・ライフ制・連続記録が途切れる罰則・派手なバッジ演出（現在の穏やかな 1 日目標＋アプリ内カレンダーを維持）。
 - **3D アバター・動画キャラクター**: 端末負荷・バッテリー・通信量が増える割に英語力への寄与が薄い。
 - **文法コースや資格対策メニューの乱立**: ホーム画面が迷路になり「開いて 10 秒で声を出す」強みが薄れる。

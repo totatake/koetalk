@@ -156,11 +156,11 @@ export function HomeScreen({
               width={34}
               height={34}
             />
-            <h1 className="home-title">KoeTalk</h1>
+            <h1 className="home-title">LingoPace</h1>
             <span
               id="app-version-badge"
               className="version-badge"
-              title={`KoeTalk v${APP_VERSION} (キャッシュ ${SW_CACHE_VERSION})`}
+              title={`LingoPace v${APP_VERSION} (キャッシュ ${SW_CACHE_VERSION})`}
             >
               v{APP_VERSION}
             </span>
