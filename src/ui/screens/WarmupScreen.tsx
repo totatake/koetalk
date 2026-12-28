@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { buildPatternDrillForScenario } from '../../core/scenarios/patternDrill';
 import type { PronunciationEvalResponse, Scenario } from '../../core/types';
 import type { RecordedAudio } from '../../ports/AudioRecorder';
@@ -35,6 +35,8 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
   const [evalResult, setEvalResult] = useState<PronunciationEvalResponse | null>(null);
   const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
+  const [audioBusy, setAudioBusy] = useState<'normal' | 'slow' | null>(null);
+  const speakSeqRef = useRef(0);
 
   const patternDrill = useMemo(() => buildPatternDrillForScenario(scenario), [scenario]);
 
@@ -52,15 +54,34 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
   const hasPracticed = practicedIds.includes(activeId);
   const progressPct = ((activeIndex + 1) / totalCount) * 100;
 
-  const speak = (text: string, rate: number) => {
+  const clearAudioBusy = () => {
+    speakSeqRef.current += 1;
+    setAudioBusy(null);
+  };
+
+  const speak = (text: string, rate: number, slot?: 'normal' | 'slow') => {
+    const seq = ++speakSeqRef.current;
+    setAudioBusy(slot ?? null);
     player.unlock?.();
-    void player.speakText(text, 'en-US', { rate });
+    const clear = () => {
+      if (speakSeqRef.current === seq) {
+        setAudioBusy(null);
+      }
+    };
+    void player
+      .speakText(text, 'en-US', {
+        rate,
+        onStart: clear,
+        onEnd: clear,
+      })
+      .finally(clear);
   };
 
   const resetCurrentFeedback = () => {
     if (recorder.isRecording()) {
       void recorder.cancel();
     }
+    clearAudioBusy();
     player.stop();
     setRecError(null);
     setEvalResult(null);
@@ -124,6 +145,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
           type="button"
           className="icon-btn"
           onClick={() => {
+            clearAudioBusy();
             player.stop();
             void recorder.cancel();
             onBack();
@@ -145,6 +167,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
           type="button"
           className="btn-text"
           onClick={() => {
+            clearAudioBusy();
             player.stop();
             void recorder.cancel();
             onComplete();
@@ -222,18 +245,18 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
               type="button"
               className="btn-secondary"
               style={{ flex: 1 }}
-              onClick={() => speak(activeEnglish, settings.speechRate)}
+              onClick={() => speak(activeEnglish, settings.speechRate, 'normal')}
             >
               <VolumeIcon size={17} />
-              お手本を聞く
+              {audioBusy === 'normal' ? '準備中...' : 'お手本を聞く'}
             </button>
             <button
               id="warmup-play-slow"
               type="button"
               className="btn-secondary"
-              onClick={() => speak(activeEnglish, 0.75)}
+              onClick={() => speak(activeEnglish, 0.75, 'slow')}
             >
-              0.75x
+              {audioBusy === 'slow' ? '...' : '0.75x'}
             </button>
           </div>
 

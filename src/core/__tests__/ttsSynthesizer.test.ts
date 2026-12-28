@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { base64ToUint8Array, uint8ArrayToBase64 } from '../ai/audioUtils';
 import {
   AiTtsSynthesizer,
+  GEMINI_TTS_MODEL,
   getActiveTtsLabel,
   resolveAiTtsConfig,
   wrapPcm16AsWavBase64,
@@ -71,7 +72,7 @@ describe('AiTtsSynthesizer (Phase 5-1)', () => {
     expect(getActiveTtsLabel({ ...DEFAULT_SETTINGS, ttsEngine: 'ai' })).toContain('標準音声');
   });
 
-  it('synthesizes Gemini PCM as WAV, caches repeated English text, and skips Japanese', async () => {
+  it('synthesizes Gemini PCM as WAV via gemini-3.8-flash-lite-tts, caches repeated English text, and skips Japanese', async () => {
     const pcm = uint8ArrayToBase64(new Uint8Array([0, 0, 10, 0]));
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
@@ -110,10 +111,173 @@ describe('AiTtsSynthesizer (Phase 5-1)', () => {
 
     const first = await synth.synthesize('Hi there!', 'en-US', 1.0);
     const second = await synth.synthesize('Hi there!', 'en-US', 0.75);
-    expect(first?.mimeType).toBe('audio/wav');
-    expect(second).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain(`/models/${GEMINI_TTS_MODEL}:generateContent`);
+    expect(first?.mimeType).toBe('audio/wav');
+    expect(readAscii(base64ToUint8Array(first!.base64), 0, 4)).toBe('RIFF');
+    expect(second).toEqual(first);
     expect(synth.getCacheSize()).toBe(1);
+  });
+
+  it('passes native audio/wav through without double-wrapping', async () => {
+    const rawWav = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x01, 0x02, 0x03, 0x04]);
+    const wavB64 = uint8ArrayToBase64(rawWav);
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'audio/wav',
+                      data: wavB64,
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+
+    const synth = new AiTtsSynthesizer(
+      {
+        kind: 'gemini',
+        apiKey: 'AIzaTest',
+        baseUrls: ['https://generativelanguage.googleapis.com'],
+        voice: 'Kore',
+      },
+      fetchMock
+    );
+
+    const audio = await synth.synthesize('Native wav test.', 'en-US', 1.0);
+    expect(audio).toEqual({ base64: wavB64, mimeType: 'audio/wav' });
+  });
+
+  it('falls back from gemini-3.8-flash-lite-tts to gemini-2.5-flash-preview-tts on HTTP 404', async () => {
+    const wavB64 = uint8ArrayToBase64(new Uint8Array([0x52, 0x49, 0x46, 0x46]));
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: { code: 404, message: 'Not found' } }), {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: 'audio/wav',
+                        data: wavB64,
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+      );
+
+    const synth = new AiTtsSynthesizer(
+      {
+        kind: 'gemini',
+        apiKey: 'AIzaTest',
+        baseUrls: ['https://generativelanguage.googleapis.com'],
+        voice: 'Kore',
+      },
+      fetchMock
+    );
+
+    const audio = await synth.synthesize('Fallback check.', 'en-US', 1.0);
+    expect(audio).toEqual({ base64: wavB64, mimeType: 'audio/wav' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[0]).toContain('/models/gemini-3.8-flash-lite-tts:generateContent');
+    expect(fetchMock.mock.calls[1]?.[0]).toContain(
+      '/models/gemini-2.5-flash-preview-tts:generateContent'
+    );
+  });
+
+  it('deduplicates concurrent in-flight synthesis requests for the same phrase', async () => {
+    const wavB64 = uint8ArrayToBase64(new Uint8Array([0x52, 0x49, 0x46, 0x46]));
+    let resolveFetch: ((res: Response) => void) | null = null;
+    const fetchMock = vi.fn().mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+
+    const synth = new AiTtsSynthesizer(
+      {
+        kind: 'gemini',
+        apiKey: 'AIzaTest',
+        baseUrls: ['https://generativelanguage.googleapis.com'],
+        voice: 'Kore',
+      },
+      fetchMock
+    );
+
+    const p1 = synth.synthesize('Same phrase', 'en-US', 1.0);
+    const p2 = synth.synthesize('Same phrase', 'en-US', 0.75);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resolveFetch!(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ inlineData: { mimeType: 'audio/wav', data: wavB64 } }],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1).toEqual({ base64: wavB64, mimeType: 'audio/wav' });
+    expect(r2).toEqual(r1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns null cleanly when synthesis exceeds timeoutMs', async () => {
+    const fetchMock = vi.fn().mockImplementation(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        })
+    );
+
+    const synth = new AiTtsSynthesizer(
+      {
+        kind: 'gemini',
+        apiKey: 'AIzaTest',
+        baseUrls: ['https://generativelanguage.googleapis.com'],
+        voice: 'Kore',
+      },
+      fetchMock,
+      20
+    );
+
+    const result = await synth.synthesize('Slow request', 'en-US', 1.0);
+    expect(result).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('synthesizes OpenAI-compatible MP3 and returns null cleanly on HTTP errors', async () => {

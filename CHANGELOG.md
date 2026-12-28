@@ -2,6 +2,11 @@
 
 LingoPace（旧名: KoeTalk）の主な変更履歴です。詳細は `git log` を参照してください。
 
+## v0.18.0（2026-12-28）
+- 高音質 AI 音声で「お手本を聞く」押下時に無音になる問題へ対応：アンロック済み `AudioContext`（`decodeAudioData` + `AudioBufferSourceNode`）再生を優先し、失敗・自動再生ブロック時は `<audio>` → ブラウザ標準音声へ確実にフォールバックするよう改善。
+- Gemini TTS モデルを `gemini-3.8-flash-lite-tts` へ更新（404 時は `gemini-2.5-flash-preview-tts` へ自動フォールバック、ネイティブ WAV はそのまま再生）、8 秒タイムアウト（`AbortController`）、同一文の同時リクエスト統合を追加。
+- ウォームアップの「お手本を聞く」と設定画面の「試聴する」ボタンに「準備中...」表示を追加。
+
 ## v0.17.0（2026-12-28）
 - 無料の標準音声（SpeechSynthesis）で話し始めが乱れる端末向けの任意ワークアラウンド「話し始めの音割れ対策（無音プリウォーム）」（`ttsAudioPrewarm`、初期値 OFF）を設定画面に追加。すぐ下で「試聴する」ボタンにより OFF / ON の聞き比べが可能。
 - `WebPlayer` の標準音声再生を安定化：再生中・待機中のときのみ `cancel()`（＋80ms 待機）、`localService` ローカル音声優先、`voiceschanged` キャッシュ、再生中 `utterance` の強参照保持。

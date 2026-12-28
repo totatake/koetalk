@@ -1,3 +1,4 @@
+import { base64ToUint8Array } from '../../core/ai/audioUtils';
 import type {
   AudioPlayer,
   PlayableAudio,
@@ -60,6 +61,8 @@ export class WebPlayer implements AudioPlayer {
   private resolveDelay: (() => void) | null = null;
   private prewarmCtx: AudioContext | null = null;
   private activePrewarmSource: AudioBufferSourceNode | null = null;
+  private activeBufferSource: AudioBufferSourceNode | null = null;
+  private resolveBufferPlayback: ((ok: boolean) => void) | null = null;
   private browserTtsPrewarm = false;
   private unlocked = false;
   private speakToken = 0;
@@ -227,7 +230,24 @@ export class WebPlayer implements AudioPlayer {
     }
     this.clearPendingDelay();
     this.stopPrewarmSource();
+    if (this.activeBufferSource) {
+      const source = this.activeBufferSource;
+      this.activeBufferSource = null;
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        // Ignore if already ended.
+      }
+    }
+    if (this.resolveBufferPlayback) {
+      const resolve = this.resolveBufferPlayback;
+      this.resolveBufferPlayback = null;
+      resolve(true);
+    }
     if (this.activeAudio) {
+      this.activeAudio.onended = null;
+      this.activeAudio.onerror = null;
       this.activeAudio.pause();
       this.activeAudio.currentTime = 0;
       this.activeAudio = null;
@@ -250,14 +270,110 @@ export class WebPlayer implements AudioPlayer {
 
   async play(audioData: PlayableAudio, options?: PlayOptions): Promise<void> {
     this.stop();
-    await this.playInternal(audioData, options);
-  }
-
-  private async playInternal(audioData: PlayableAudio, options?: PlayOptions): Promise<void> {
-    if (typeof Audio === 'undefined') {
+    const token = this.speakToken;
+    const played = await this.playInternal(audioData, options, token);
+    if (!played && token === this.speakToken) {
       options?.onStart?.();
       options?.onEnd?.();
-      return;
+    }
+  }
+
+  private async playViaAudioContext(
+    audioData: PlayableAudio,
+    options: PlayOptions | undefined,
+    token: number
+  ): Promise<boolean> {
+    const ctx = this.ensureAudioContext();
+    if (!ctx || typeof ctx.decodeAudioData !== 'function') {
+      return false;
+    }
+
+    let decoded: AudioBuffer;
+    try {
+      const bytes = base64ToUint8Array(audioData.base64);
+      const arrayBuffer = new Uint8Array(bytes).buffer;
+      if (ctx.state === 'suspended') {
+        try {
+          await ctx.resume();
+        } catch {
+          // Proceed; decode/start failure falls back cleanly.
+        }
+      }
+      decoded = await ctx.decodeAudioData(arrayBuffer);
+    } catch {
+      return false;
+    }
+
+    if (token !== this.speakToken) {
+      return true;
+    }
+
+    let source: AudioBufferSourceNode;
+    try {
+      source = ctx.createBufferSource();
+      source.buffer = decoded;
+      if (options?.rate !== undefined && source.playbackRate) {
+        source.playbackRate.value = clampRate(options.rate);
+      }
+      source.connect(ctx.destination);
+    } catch {
+      return false;
+    }
+
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (this.activeBufferSource === source) {
+          this.activeBufferSource = null;
+        }
+        if (this.resolveBufferPlayback === finish) {
+          this.resolveBufferPlayback = null;
+        }
+        source.onended = null;
+        this.speaking = false;
+        options?.onEnd?.();
+        resolve(ok);
+      };
+
+      this.resolveBufferPlayback = finish;
+      this.activeBufferSource = source;
+      this.speaking = true;
+      source.onended = () => finish(true);
+
+      try {
+        source.start();
+      } catch {
+        if (this.activeBufferSource === source) {
+          this.activeBufferSource = null;
+        }
+        if (this.resolveBufferPlayback === finish) {
+          this.resolveBufferPlayback = null;
+        }
+        source.onended = null;
+        this.speaking = false;
+        settled = true;
+        resolve(false);
+        return;
+      }
+
+      options?.onStart?.();
+    });
+  }
+
+  private async playInternal(
+    audioData: PlayableAudio,
+    options: PlayOptions | undefined,
+    token: number
+  ): Promise<boolean> {
+    const playedViaCtx = await this.playViaAudioContext(audioData, options, token);
+    if (playedViaCtx || token !== this.speakToken) {
+      return true;
+    }
+
+    if (typeof Audio === 'undefined') {
+      return false;
     }
 
     const src = `data:${audioData.mimeType};base64,${audioData.base64}`;
@@ -267,23 +383,54 @@ export class WebPlayer implements AudioPlayer {
     }
     this.activeAudio = audio;
     this.speaking = true;
-    options?.onStart?.();
 
-    await new Promise<void>((resolve) => {
+    return await new Promise<boolean>((resolve) => {
       let settled = false;
-      const finish = () => {
+      let started = false;
+      const finish = (ok: boolean) => {
         if (settled) return;
         settled = true;
         if (this.activeAudio === audio) {
           this.activeAudio = null;
         }
+        audio.onended = null;
+        audio.onerror = null;
         this.speaking = false;
-        options?.onEnd?.();
-        resolve();
+        if (started) {
+          options?.onEnd?.();
+        }
+        resolve(ok);
       };
-      audio.onended = finish;
-      audio.onerror = finish;
-      void audio.play().catch(finish);
+      audio.onended = () => finish(true);
+      audio.onerror = () => finish(started);
+
+      let playPromise: Promise<void> | undefined;
+      try {
+        playPromise = audio.play();
+      } catch {
+        finish(false);
+        return;
+      }
+
+      if (playPromise && typeof playPromise.then === 'function') {
+        playPromise.then(
+          () => {
+            if (settled) return;
+            if (token !== this.speakToken) {
+              audio.pause();
+              audio.currentTime = 0;
+              finish(true);
+              return;
+            }
+            started = true;
+            options?.onStart?.();
+          },
+          () => finish(false)
+        );
+      } else {
+        started = true;
+        options?.onStart?.();
+      }
     });
   }
 
@@ -302,12 +449,16 @@ export class WebPlayer implements AudioPlayer {
         const audio = await this.externalSynthesizer(cleaned, lang, rate);
         if (token !== this.speakToken) return;
         if (audio) {
-          await this.playInternal(audio, {
-            rate,
-            onStart: options?.onStart,
-            onEnd: options?.onEnd,
-          });
-          return;
+          const played = await this.playInternal(
+            audio,
+            {
+              rate,
+              onStart: options?.onStart,
+              onEnd: options?.onEnd,
+            },
+            token
+          );
+          if (played || token !== this.speakToken) return;
         }
       } catch {
         // Fall through to browser speech synthesis.

@@ -9,7 +9,12 @@ import {
 } from './audioUtils';
 import { DEFAULT_OPENAI_BASE_URL } from './openAiClient';
 
-export const GEMINI_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
+export const GEMINI_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
+export const GEMINI_TTS_FALLBACK_MODELS = [
+  GEMINI_TTS_MODEL,
+  'gemini-2.5-flash-preview-tts',
+] as const;
+export const DEFAULT_TTS_TIMEOUT_MS = 8000;
 export const GEMINI_TTS_VOICES = ['Kore', 'Puck', 'Zephyr', 'Aoede'] as const;
 export const OPENAI_TTS_VOICES = ['nova', 'alloy', 'shimmer', 'echo', 'fable', 'onyx'] as const;
 
@@ -175,12 +180,19 @@ type GeminiTtsResponse = {
 
 export class AiTtsSynthesizer {
   private readonly cache = new Map<string, PlayableAudio>();
+  private readonly inFlight = new Map<string, Promise<PlayableAudio | null>>();
   private readonly fetchImpl: FetchLike;
+  private readonly timeoutMs: number;
   private config: ResolvedAiTtsConfig | null;
 
-  constructor(config: ResolvedAiTtsConfig | null, fetchImpl?: FetchLike) {
+  constructor(
+    config: ResolvedAiTtsConfig | null,
+    fetchImpl?: FetchLike,
+    timeoutMs = DEFAULT_TTS_TIMEOUT_MS
+  ) {
     this.config = config;
     this.fetchImpl = fetchImpl ?? ((url, init) => fetch(url, init));
+    this.timeoutMs = timeoutMs;
   }
 
   updateConfig(config: ResolvedAiTtsConfig | null): void {
@@ -189,6 +201,19 @@ export class AiTtsSynthesizer {
 
   getCacheSize(): number {
     return this.cache.size;
+  }
+
+  private async fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+    if (typeof AbortController === 'undefined' || this.timeoutMs <= 0) {
+      return this.fetchImpl(url, init);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await this.fetchImpl(url, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async synthesize(text: string, lang: 'en-US' | 'ja-JP', _rate = 1.0): Promise<PlayableAudio | null> {
@@ -213,26 +238,38 @@ export class AiTtsSynthesizer {
       return cached;
     }
 
-    try {
-      const audio =
-        cfg.kind === 'gemini'
-          ? await this.synthesizeGemini(cfg, cleaned)
-          : await this.synthesizeOpenAiCompatible(cfg, cleaned);
-
-      if (!audio) return null;
-
-      this.cache.set(cacheKey, audio);
-      if (this.cache.size > MAX_CACHE_ENTRIES) {
-        const oldestKey = this.cache.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.cache.delete(oldestKey);
-        }
-      }
-      return audio;
-    } catch {
-      // Fall back silently to built-in speech playback when TTS fails.
-      return null;
+    const existingPromise = this.inFlight.get(cacheKey);
+    if (existingPromise) {
+      return existingPromise;
     }
+
+    const promise = (async (): Promise<PlayableAudio | null> => {
+      try {
+        const audio =
+          cfg.kind === 'gemini'
+            ? await this.synthesizeGemini(cfg, cleaned)
+            : await this.synthesizeOpenAiCompatible(cfg, cleaned);
+
+        if (!audio) return null;
+
+        this.cache.set(cacheKey, audio);
+        if (this.cache.size > MAX_CACHE_ENTRIES) {
+          const oldestKey = this.cache.keys().next().value;
+          if (oldestKey !== undefined) {
+            this.cache.delete(oldestKey);
+          }
+        }
+        return audio;
+      } catch {
+        // Fall back silently to built-in speech playback when TTS fails.
+        return null;
+      } finally {
+        this.inFlight.delete(cacheKey);
+      }
+    })();
+
+    this.inFlight.set(cacheKey, promise);
+    return promise;
   }
 
   private async synthesizeGemini(
@@ -254,30 +291,41 @@ export class AiTtsSynthesizer {
     });
 
     let res: Response | null = null;
-    for (let i = 0; i < cfg.baseUrls.length; i += 1) {
-      const baseUrl = cfg.baseUrls[i];
-      const isLast = i === cfg.baseUrls.length - 1;
-      const endpoint = `${baseUrl}/v1beta/models/${GEMINI_TTS_MODEL}:generateContent`;
-      try {
-        const attempt = await this.fetchImpl(endpoint, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': cfg.apiKey,
-          },
-          body,
-        });
-        const contentType = attempt.headers?.get?.('content-type')?.toLowerCase() ?? '';
-        const isMissingProxy =
-          !isLast &&
-          (attempt.status === 404 || attempt.status === 405) &&
-          !contentType.includes('application/json');
-        if (isMissingProxy) continue;
-        res = attempt;
-        break;
-      } catch {
-        if (isLast) return null;
+    for (let m = 0; m < GEMINI_TTS_FALLBACK_MODELS.length; m += 1) {
+      const model = GEMINI_TTS_FALLBACK_MODELS[m];
+      const isLastModel = m === GEMINI_TTS_FALLBACK_MODELS.length - 1;
+      res = null;
+
+      for (let i = 0; i < cfg.baseUrls.length; i += 1) {
+        const baseUrl = cfg.baseUrls[i];
+        const isLastBase = i === cfg.baseUrls.length - 1;
+        const endpoint = `${baseUrl}/v1beta/models/${model}:generateContent`;
+        try {
+          const attempt = await this.fetchWithTimeout(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': cfg.apiKey,
+            },
+            body,
+          });
+          const contentType = attempt.headers?.get?.('content-type')?.toLowerCase() ?? '';
+          const isMissingProxy =
+            !isLastBase &&
+            (attempt.status === 404 || attempt.status === 405) &&
+            !contentType.includes('application/json');
+          if (isMissingProxy) continue;
+          res = attempt;
+          break;
+        } catch {
+          if (isLastBase) return null;
+        }
       }
+
+      if (res && res.status === 404 && !isLastModel) {
+        continue;
+      }
+      break;
     }
 
     if (!res || !res.ok) return null;
@@ -317,7 +365,7 @@ export class AiTtsSynthesizer {
       headers.Authorization = `Bearer ${cfg.apiKey}`;
     }
 
-    const res = await this.fetchImpl(endpoint, {
+    const res = await this.fetchWithTimeout(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify({

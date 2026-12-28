@@ -47,6 +47,15 @@ describe('WebPlayer', () => {
   };
   let sourceStartSpy: ReturnType<typeof vi.fn>;
   let sourceStopSpy: ReturnType<typeof vi.fn>;
+  let decodeAudioDataSpy: ReturnType<typeof vi.fn>;
+  let createdSources: Array<{
+    buffer: unknown;
+    playbackRate: { value: number };
+    onended: (() => void) | null;
+    connect: ReturnType<typeof vi.fn>;
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+  }>;
   let fakeAudioContextCtor: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -75,22 +84,30 @@ describe('WebPlayer', () => {
 
     sourceStartSpy = vi.fn();
     sourceStopSpy = vi.fn();
+    decodeAudioDataSpy = vi.fn(async () => ({ duration: 1.0 }));
+    createdSources = [];
 
     fakeAudioContextCtor = vi.fn(function FakeAudioContext(this: Record<string, unknown>) {
       this.sampleRate = 24000;
       this.state = 'running';
       this.destination = {};
       this.resume = vi.fn(async () => {});
+      this.decodeAudioData = decodeAudioDataSpy;
       this.createBuffer = vi.fn((_ch: number, len: number) => ({
         getChannelData: () => new Float32Array(len),
       }));
-      this.createBufferSource = vi.fn(() => ({
-        buffer: null,
-        onended: null,
-        connect: vi.fn(),
-        start: sourceStartSpy,
-        stop: sourceStopSpy,
-      }));
+      this.createBufferSource = vi.fn(() => {
+        const source = {
+          buffer: null,
+          playbackRate: { value: 1 },
+          onended: null as (() => void) | null,
+          connect: vi.fn(),
+          start: sourceStartSpy,
+          stop: sourceStopSpy,
+        };
+        createdSources.push(source);
+        return source;
+      });
     });
 
     vi.stubGlobal('SpeechSynthesisUtterance', FakeUtterance);
@@ -178,5 +195,65 @@ describe('WebPlayer', () => {
     expect(sourceStopSpy).toHaveBeenCalledTimes(1);
     await abortedPromise;
     expect(speakSpy).not.toHaveBeenCalled();
+  });
+
+  it('plays synthesized AI audio through AudioContext with playbackRate applied', async () => {
+    const player = new WebPlayer();
+    player.setExternalSynthesizer(async () => ({
+      base64: 'UklGRg==',
+      mimeType: 'audio/wav',
+    }));
+
+    const onStart = vi.fn();
+    const onEnd = vi.fn();
+    const promise = player.speakText('Hello AI voice', 'en-US', {
+      rate: 0.75,
+      onStart,
+      onEnd,
+    });
+
+    await vi.waitFor(() => {
+      expect(sourceStartSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(decodeAudioDataSpy).toHaveBeenCalledTimes(1);
+    expect(createdSources[0]?.playbackRate.value).toBe(0.75);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onEnd).not.toHaveBeenCalled();
+    expect(speakSpy).not.toHaveBeenCalled();
+
+    createdSources[0]?.onended?.();
+    await promise;
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(speakSpy).not.toHaveBeenCalled();
+  });
+
+  it('falls back to speechSynthesis when decodeAudioData and Audio.play() fail with NotAllowedError', async () => {
+    decodeAudioDataSpy.mockRejectedValueOnce(new Error('Decode failed'));
+    const audioPlaySpy = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('User gesture required', 'NotAllowedError'));
+    vi.stubGlobal(
+      'Audio',
+      vi.fn(function FakeAudio(this: Record<string, unknown>) {
+        this.playbackRate = 1;
+        this.currentTime = 0;
+        this.onended = null;
+        this.onerror = null;
+        this.pause = vi.fn();
+        this.play = audioPlaySpy;
+      })
+    );
+
+    const player = new WebPlayer();
+    player.setExternalSynthesizer(async () => ({
+      base64: 'UklGRg==',
+      mimeType: 'audio/wav',
+    }));
+
+    await player.speakText('Fallback please', 'en-US', { rate: 1.0 });
+
+    expect(decodeAudioDataSpy).toHaveBeenCalledTimes(1);
+    expect(audioPlaySpy).toHaveBeenCalledTimes(1);
+    expect(speakSpy).toHaveBeenCalledTimes(1);
   });
 });

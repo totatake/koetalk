@@ -140,7 +140,27 @@ export function SettingsScreen() {
   );
   const [confirmClear, setConfirmClear] = useState(false);
   const [applyImportedPreferences, setApplyImportedPreferences] = useState(false);
+  const [ttsPreviewBusy, setTtsPreviewBusy] = useState<'browser' | 'ai' | null>(null);
+  const ttsPreviewSeqRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handlePreviewTts = (kind: 'browser' | 'ai') => {
+    const seq = ++ttsPreviewSeqRef.current;
+    setTtsPreviewBusy(kind);
+    player.unlock?.();
+    const clear = () => {
+      if (ttsPreviewSeqRef.current === seq) {
+        setTtsPreviewBusy(null);
+      }
+    };
+    void player
+      .speakText('Hi there! Welcome in. What can I get started for you today?', 'en-US', {
+        rate: settings.speechRate,
+        onStart: clear,
+        onEnd: clear,
+      })
+      .finally(clear);
+  };
 
   const handleSaveDriveClientId = async () => {
     await updateSettings({ googleDriveClientId: driveClientIdDraft.trim() });
@@ -1133,17 +1153,10 @@ export function SettingsScreen() {
                   type="button"
                   className="msg-audio-btn"
                   style={{ flexShrink: 0 }}
-                  onClick={() => {
-                    player.unlock?.();
-                    void player.speakText(
-                      'Hi there! Welcome in. What can I get started for you today?',
-                      'en-US',
-                      { rate: settings.speechRate }
-                    );
-                  }}
+                  onClick={() => handlePreviewTts('browser')}
                 >
                   <VolumeIcon size={13} />
-                  試聴する
+                  {ttsPreviewBusy === 'browser' ? '準備中...' : '試聴する'}
                 </button>
               </div>
             </div>
@@ -1159,17 +1172,10 @@ export function SettingsScreen() {
                   id="test-ai-tts-btn"
                   type="button"
                   className="msg-audio-btn"
-                  onClick={() => {
-                    player.unlock?.();
-                    void player.speakText(
-                      'Hi there! Welcome in. What can I get started for you today?',
-                      'en-US',
-                      { rate: settings.speechRate }
-                    );
-                  }}
+                  onClick={() => handlePreviewTts('ai')}
                 >
                   <VolumeIcon size={13} />
-                  試聴する
+                  {ttsPreviewBusy === 'ai' ? '準備中...' : '試聴する'}
                 </button>
               </div>
               <select
