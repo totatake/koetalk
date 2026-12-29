@@ -23,11 +23,15 @@ export type MemoryBreakdown = {
   avgRetentionPct: number;
 };
 
+export const PRONUNCIATION_DRILL_PREFIX = 'pronunciation-drill:';
+
 export type PronunciationHotspot = {
   label: string;
   count: number;
   sampleWords: string[];
   tipJa: string;
+  improving?: boolean;
+  lastDrillScore?: number | null;
 };
 
 export type StudyAnalytics = {
@@ -64,7 +68,7 @@ function countToHeatLevel(count: number): 0 | 1 | 2 | 3 | 4 {
   return 4;
 }
 
-function classifyHotspot(word: string, tipJa: string): string {
+export function classifyPronunciationHotspot(word: string, tipJa: string): string {
   const combined = `${word} ${tipJa}`.toLowerCase();
   if (/(\bth\b|舌を.{0,8}歯|歯と歯)/.test(combined)) return 'TH の音';
   if (/(\br\s*[/／・]\s*l\b|\bl\s*[/／・]\s*r\b|巻き舌|舌先を.{0,8}歯の裏|lの音|rの音)/.test(combined)) {
@@ -222,20 +226,40 @@ export function computeStudyAnalytics(
   const avgRetentionPct =
     phrases.length > 0 ? Math.round((retentionSum / phrases.length) * 100) : 0;
 
-  // Aggregate PronunciationIssue hotspots across all saved sessions.
+  // Aggregate PronunciationIssue hotspots from regular sessions only, and track drill progress separately.
   const hotspotMap = new Map<
     string,
-    { label: string; count: number; words: Set<string>; tipJa: string }
+    { label: string; count: number; words: Set<string>; tipJa: string; lastIssueAt: number }
   >();
+  const latestDrillByLabel = new Map<string, { endedAt: number; avgScore: number }>();
 
   for (const session of sessions) {
+    if (session.scenarioId.startsWith(PRONUNCIATION_DRILL_PREFIX)) {
+      const label = session.scenarioId.slice(PRONUNCIATION_DRILL_PREFIX.length);
+      const scores = session.messages
+        .map((m) => m.pronunciationFeedback?.score)
+        .filter((s): s is number => typeof s === 'number' && Number.isFinite(s));
+      if (label && scores.length > 0) {
+        const avgScore = scores.reduce((sum, s) => sum + s, 0) / scores.length;
+        const prev = latestDrillByLabel.get(label);
+        if (!prev || session.endedAt >= prev.endedAt) {
+          latestDrillByLabel.set(label, { endedAt: session.endedAt, avgScore });
+        }
+      }
+      continue;
+    }
+
     for (const msg of session.messages) {
       const issues = msg.pronunciationFeedback?.issues ?? [];
+      const issueTime = msg.timestamp || session.endedAt;
       for (const issue of issues) {
-        const label = classifyHotspot(issue.word, issue.tipJa);
+        const label = classifyPronunciationHotspot(issue.word, issue.tipJa);
         const existing = hotspotMap.get(label);
         if (existing) {
           existing.count += 1;
+          if (issueTime > existing.lastIssueAt) {
+            existing.lastIssueAt = issueTime;
+          }
           if (existing.words.size < 3 && issue.word.trim()) {
             existing.words.add(issue.word.trim());
           }
@@ -247,6 +271,7 @@ export function computeStudyAnalytics(
             count: 1,
             words,
             tipJa: issue.tipJa.trim(),
+            lastIssueAt: issueTime,
           });
         }
       }
@@ -256,12 +281,21 @@ export function computeStudyAnalytics(
   const pronunciationHotspots: PronunciationHotspot[] = Array.from(hotspotMap.values())
     .sort((a, b) => b.count - a.count)
     .slice(0, 5)
-    .map((entry) => ({
-      label: entry.label,
-      count: entry.count,
-      sampleWords: Array.from(entry.words),
-      tipJa: entry.tipJa,
-    }));
+    .map((entry) => {
+      const drill = latestDrillByLabel.get(entry.label);
+      return {
+        label: entry.label,
+        count: entry.count,
+        sampleWords: Array.from(entry.words),
+        tipJa: entry.tipJa,
+        ...(drill
+          ? {
+              improving: drill.endedAt >= entry.lastIssueAt && drill.avgScore >= 85,
+              lastDrillScore: Math.round(drill.avgScore),
+            }
+          : {}),
+      };
+    });
 
   return {
     streakDays,

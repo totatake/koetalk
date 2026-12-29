@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { computeStudyAnalytics } from '../../core/analytics/analytics';
+import { computeStudyAnalytics, type PronunciationHotspot } from '../../core/analytics/analytics';
 import { buildMonthlyStudyCalendar, toLocalDateKey } from '../../core/analytics/calendar';
+import { STARTER_PRONUNCIATION_HOTSPOTS } from '../../core/pronunciation/hotspotDrill';
 import { CATEGORY_LABELS, LEVEL_LABELS } from '../../core/scenarios/scenarios';
 import { useApp } from '../context/appContextStore';
 import {
@@ -13,6 +14,7 @@ import {
 
 type HistoryScreenProps = {
   onStartReview?: () => void;
+  onStartPronunciationDrill?: (hotspot: PronunciationHotspot) => void;
 };
 
 const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
@@ -26,8 +28,11 @@ function formatDate(ts: number): string {
   return `${month}/${day} ${hours}:${mins}`;
 }
 
-export function HistoryScreen({ onStartReview }: HistoryScreenProps) {
-  const { sessions, phrases, removeSession } = useApp();
+export function HistoryScreen({
+  onStartReview,
+  onStartPronunciationDrill,
+}: HistoryScreenProps) {
+  const { sessions, phrases, removeSession, player } = useApp();
   const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'sessions'>('dashboard');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
@@ -361,23 +366,66 @@ export function HistoryScreen({ onStartReview }: HistoryScreenProps) {
               <SparklesIcon size={15} style={{ color: 'var(--accent-coral)' }} />
             </div>
             {analytics.pronunciationHotspots.length === 0 ? (
-              <p className="dashboard-empty-text">
-                音声でロールプレイを行うと、指摘の多かった発音ポイントが自動で集計されます。
-              </p>
+              <div className="stack-sm">
+                <p className="dashboard-empty-text">
+                  音声でロールプレイを行うと、指摘の多かった発音ポイントが自動で集計されます。先に定番の練習テーマを試すこともできます。
+                </p>
+                <div className="starter-drill-row">
+                  {STARTER_PRONUNCIATION_HOTSPOTS.map((spot, idx) => (
+                    <button
+                      key={spot.label}
+                      id={`starter-hotspot-drill-${idx}`}
+                      type="button"
+                      className="hotspot-drill-btn"
+                      onClick={() => {
+                        player.unlock?.();
+                        onStartPronunciationDrill?.(spot);
+                      }}
+                    >
+                      {spot.label} を練習
+                      <ChevronRightIcon size={13} />
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : (
               <div className="stack-sm">
-                {analytics.pronunciationHotspots.map((spot) => (
+                {analytics.pronunciationHotspots.map((spot, idx) => (
                   <div key={spot.label} className="hotspot-row">
-                    <div className="row-between">
+                    <div className="row-between" style={{ gap: 6 }}>
                       <strong className="hotspot-row__label">{spot.label}</strong>
-                      <span className="pronunciation-score" style={{ fontSize: 10.5, padding: '2px 7px' }}>
-                        {spot.count} 回
-                      </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                        {spot.improving && (
+                          <span className="hotspot-badge--improving">改善中</span>
+                        )}
+                        <span className="pronunciation-score" style={{ fontSize: 10.5, padding: '2px 7px' }}>
+                          {spot.count} 回
+                        </span>
+                      </div>
                     </div>
                     {spot.sampleWords.length > 0 && (
                       <p className="hotspot-row__words">例: {spot.sampleWords.join(', ')}</p>
                     )}
                     <p className="hotspot-row__tip">{spot.tipJa}</p>
+                    <div className="hotspot-row__footer">
+                      <span style={{ fontSize: 11, color: 'var(--ink-tertiary)' }}>
+                        {typeof spot.lastDrillScore === 'number'
+                          ? `直近ドリル: ${spot.lastDrillScore} 点`
+                          : 'つまずいた文＋定番文で練習'}
+                      </span>
+                      <button
+                        id={`hotspot-drill-btn-${idx}`}
+                        type="button"
+                        className="hotspot-drill-btn"
+                        onClick={() => {
+                          player.unlock?.();
+                          onStartPronunciationDrill?.(spot);
+                        }}
+                      >
+                        練習する
+                        <ChevronRightIcon size={13} />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>

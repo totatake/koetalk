@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { PronunciationHotspot } from './core/analytics/analytics';
 import { countDuePhrases } from './core/phrasebook/phrasebook';
 import type { Scenario } from './core/types';
 import { BottomNav, type NavTab } from './ui/components/BottomNav';
@@ -7,6 +8,7 @@ import { useApp } from './ui/context/appContextStore';
 import { HistoryScreen } from './ui/screens/HistoryScreen';
 import { HomeScreen } from './ui/screens/HomeScreen';
 import { PhrasebookScreen } from './ui/screens/PhrasebookScreen';
+import { PronunciationDrillScreen } from './ui/screens/PronunciationDrillScreen';
 import { ReviewScreen } from './ui/screens/ReviewScreen';
 import { RoleplayScreen } from './ui/screens/RoleplayScreen';
 import { SettingsScreen } from './ui/screens/SettingsScreen';
@@ -16,7 +18,8 @@ type ActiveView =
   | { kind: 'tab'; tab: NavTab }
   | { kind: 'warmup'; scenario: Scenario }
   | { kind: 'roleplay'; scenario: Scenario }
-  | { kind: 'review' };
+  | { kind: 'review' }
+  | { kind: 'pronunciation_drill'; hotspot: PronunciationHotspot };
 
 function AppShell() {
   const { phrases, isReady } = useApp();
@@ -57,7 +60,12 @@ function AppShell() {
         )}
 
         {view.kind === 'tab' && view.tab === 'history' && (
-          <HistoryScreen onStartReview={() => setView({ kind: 'review' })} />
+          <HistoryScreen
+            onStartReview={() => setView({ kind: 'review' })}
+            onStartPronunciationDrill={(hotspot) =>
+              setView({ kind: 'pronunciation_drill', hotspot })
+            }
+          />
         )}
 
         {view.kind === 'tab' && view.tab === 'settings' && <SettingsScreen />}
@@ -82,6 +90,13 @@ function AppShell() {
           <ReviewScreen
             onBack={() => setView({ kind: 'tab', tab: 'home' })}
             onStartScenario={() => setView({ kind: 'tab', tab: 'home' })}
+          />
+        )}
+
+        {view.kind === 'pronunciation_drill' && (
+          <PronunciationDrillScreen
+            hotspot={view.hotspot}
+            onBack={() => setView({ kind: 'tab', tab: 'history' })}
           />
         )}
 
