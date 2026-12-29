@@ -1,7 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { computeTodayGoalProgress } from '../../core/analytics/calendar';
 import { calculateRetrievability } from '../../core/phrasebook/fsrs';
 import { countDuePhrases } from '../../core/phrasebook/phrasebook';
+import {
+  buildScenarioRecommendations,
+  pickSmartRandomScenario,
+} from '../../core/scenarios/recommendations';
 import {
   CATEGORY_LABELS,
   LEVEL_LABELS,
@@ -88,7 +92,18 @@ export function HomeScreen({
         )
       : 0;
 
-  const allScenarios = [...customScenarios, ...SCENARIOS];
+  const allScenarios = useMemo(() => [...customScenarios, ...SCENARIOS], [customScenarios]);
+  const recommendations = useMemo(
+    () =>
+      buildScenarioRecommendations({
+        scenarios: allScenarios,
+        sessions,
+        phrases,
+        now,
+        limit: 2,
+      }),
+    [allScenarios, sessions, phrases, now]
+  );
   const categoryTabs =
     customScenarios.length > 0
       ? [...CATEGORY_TABS, { id: 'custom' as const, label: `自作 (${customScenarios.length})` }]
@@ -104,7 +119,12 @@ export function HomeScreen({
 
   const handleRandomPick = () => {
     const pool = filteredScenarios.length > 0 ? filteredScenarios : allScenarios;
-    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const pick = pickSmartRandomScenario({
+      pool,
+      sessions,
+      phrases,
+      now,
+    });
     if (!pick) return;
     player.unlock?.();
     onStartWarmup(pick);
@@ -419,6 +439,57 @@ export function HomeScreen({
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {recommendations.length > 0 && (
+          <div id="home-recommendations" className="recommend-block" aria-label="今日のおすすめ">
+            <p className="recommend-block__title">
+              <SparklesIcon size={13} style={{ color: 'var(--accent-coral)' }} />
+              今日のおすすめ
+            </p>
+            <div className="recommend-grid">
+              {recommendations.map((rec, idx) => (
+                <article key={rec.scenario.id} className="recommend-card">
+                  <div className="recommend-card__meta">
+                    <span className={`recommend-badge recommend-badge--${rec.reasonKind}`}>
+                      {rec.badgeLabelJa}
+                    </span>
+                    <span className={`level-badge level-badge--${rec.scenario.level}`}>
+                      {LEVEL_LABELS[rec.scenario.level]}
+                    </span>
+                    <span className="level-badge">{CATEGORY_LABELS[rec.scenario.category]}</span>
+                  </div>
+                  <h3 className="recommend-card__title">{rec.scenario.titleJa}</h3>
+                  <p className="recommend-card__reason">{rec.reasonJa}</p>
+                  <div className="recommend-card__actions">
+                    <button
+                      type="button"
+                      className="btn-text"
+                      style={{ fontSize: 12.5, padding: '4px 8px' }}
+                      onClick={() => {
+                        player.unlock?.();
+                        onStartRoleplayDirect(rec.scenario);
+                      }}
+                    >
+                      すぐ会話
+                    </button>
+                    <button
+                      id={`recommend-start-${idx}`}
+                      type="button"
+                      className="hotspot-drill-btn"
+                      onClick={() => {
+                        player.unlock?.();
+                        onStartWarmup(rec.scenario);
+                      }}
+                    >
+                      練習する
+                      <ChevronRightIcon size={13} />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
           </div>
         )}
 

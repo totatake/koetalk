@@ -2994,6 +2994,97 @@ p {
 }
 
 /* Phase 5-2: Custom Scenario Creator */
+.recommend-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.recommend-block__title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+
+.recommend-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recommend-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: var(--shadow-sm);
+}
+
+.recommend-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.recommend-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.recommend-badge--revenge {
+  background: rgba(217, 95, 67, 0.14);
+  color: var(--accent-coral);
+}
+
+.recommend-badge--due_phrase {
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+}
+
+.recommend-badge--unplayed {
+  background: #edf1f8;
+  color: #36527a;
+}
+
+.recommend-badge--refresh {
+  background: #f5efe6;
+  color: #7c582b;
+}
+
+.recommend-card__title {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.recommend-card__reason {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+  margin: 0;
+}
+
+.recommend-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+
 .custom-creator-toggle {
   display: inline-flex;
   align-items: center;
