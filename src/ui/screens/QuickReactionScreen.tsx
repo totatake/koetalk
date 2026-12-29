@@ -12,7 +12,13 @@ import { createPhraseFromExtracted } from '../../core/phrasebook/phrasebook';
 import { SCENARIOS } from '../../core/scenarios/scenarios';
 import type { RecordedAudio } from '../../ports/AudioRecorder';
 import { useApp } from '../context/appContextStore';
-import { CheckIcon, ChevronLeftIcon, SparklesIcon, VolumeIcon } from '../components/Icons';
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  HelpCircleIcon,
+  SparklesIcon,
+  VolumeIcon,
+} from '../components/Icons';
 import { PushToTalkButton } from '../components/PushToTalkButton';
 
 type QuickReactionScreenProps = {
@@ -34,6 +40,7 @@ export function QuickReactionScreen({ onBack }: QuickReactionScreenProps) {
     addOrUpdatePhrase,
     saveCompletedSession,
     updateSettings,
+    openSentenceTutor,
   } = useApp();
 
   const [prompts, setPrompts] = useState<QuickReactionPrompt[]>(() => pickQuickReactionSet(5));
@@ -452,6 +459,23 @@ export function QuickReactionScreen({ onBack }: QuickReactionScreenProps) {
                       >
                         <VolumeIcon size={12} />
                         聞く
+                      </button>
+                      <button
+                        type="button"
+                        data-qr-tutor={idx}
+                        className="msg-audio-btn msg-tutor-btn"
+                        onClick={() =>
+                          openSentenceTutor({
+                            english: item.betterReply,
+                            japanese: item.promptJa,
+                            tipJa: item.commentJa,
+                            userUtterance: item.userResponse,
+                            contextJa: `英語3秒リアクション（相手: ${item.promptEn}）`,
+                          })
+                        }
+                      >
+                        <HelpCircleIcon size={12} />
+                        解説・質問
                       </button>
                       <button
                         type="button"

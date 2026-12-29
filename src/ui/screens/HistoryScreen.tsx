@@ -19,6 +19,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
+  HelpCircleIcon,
   SparklesIcon,
   TrashIcon,
   VolumeIcon,
@@ -60,6 +61,7 @@ export function HistoryScreen({
     addOrUpdatePhrase,
     saveCustomScenario,
     isLiveMode,
+    openSentenceTutor,
   } = useApp();
   const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'sessions'>('dashboard');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -615,6 +617,23 @@ export function HistoryScreen({
                             >
                               <VolumeIcon size={12} />
                               聞く
+                            </button>
+                            <button
+                              type="button"
+                              data-insight-tutor={tip.id}
+                              className="msg-audio-btn msg-tutor-btn"
+                              onClick={() =>
+                                openSentenceTutor({
+                                  english: tip.upgradedEnglish,
+                                  japanese: tip.japanese,
+                                  tipJa: tip.reasonJa,
+                                  userUtterance: tip.originalExcerpt,
+                                  contextJa: '学習記録・AI表現アップグレード',
+                                })
+                              }
+                            >
+                              <HelpCircleIcon size={12} />
+                              解説・質問
                             </button>
                             <button
                               type="button"
