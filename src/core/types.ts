@@ -31,6 +31,10 @@ export type Scenario = {
   isCustom?: boolean;
   createdAt?: number;
   missions?: string[];
+  contentUpdatedAt?: number;
+  createdByModel?: string;
+  polishedAt?: number;
+  polishedByModel?: string;
 };
 
 export type CoachOption = {
@@ -160,6 +164,10 @@ export type PhraseItem = {
   reviewCount: number;
   masteryLevel: 0 | 1 | 2 | 3;
   fsrs?: FsrsCardData;
+  contentUpdatedAt?: number;
+  polishedAt?: number;
+  polishedByModel?: string;
+  createdByModel?: string;
 };
 
 export type SessionRecord = {

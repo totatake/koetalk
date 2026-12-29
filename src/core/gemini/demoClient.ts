@@ -14,6 +14,14 @@ import {
   type SentenceQuestionAnswer,
 } from '../tutor/sentenceTutor';
 import {
+  buildUnavailablePhraseAudit,
+  buildUnavailableScenarioAudit,
+  type AuditPhrasesParams,
+  type AuditScenarioParams,
+  type PhraseAuditResult,
+  type ScenarioAuditResult,
+} from '../maintenance/contentPolish';
+import {
   buildLocalQuickReactionSummary,
   type EvaluateQuickReactionsParams,
   type QuickReactionSummaryResult,
@@ -530,5 +538,13 @@ export class DemoConversationClient implements AiConversationClient {
     params: AskSentenceQuestionParams
   ): Promise<SentenceQuestionAnswer> {
     return buildLocalSentenceQuestionAnswer(params);
+  }
+
+  async auditPhrases(params: AuditPhrasesParams): Promise<PhraseAuditResult> {
+    return buildUnavailablePhraseAudit(params);
+  }
+
+  async auditCustomScenario(params: AuditScenarioParams): Promise<ScenarioAuditResult> {
+    return buildUnavailableScenarioAudit(params);
   }
 }

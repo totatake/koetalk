@@ -219,6 +219,18 @@ function normalizePhrase(raw: unknown, fallbackTime: number): PhraseItem | null 
     reviewCount: Math.max(0, Math.floor(asFiniteNumber(raw.reviewCount, 0))),
     masteryLevel: asMasteryLevel(raw.masteryLevel),
     ...(isValidFsrsCard(raw.fsrs) ? { fsrs: raw.fsrs } : {}),
+    ...(typeof raw.contentUpdatedAt === 'number' && Number.isFinite(raw.contentUpdatedAt) && raw.contentUpdatedAt > 0
+      ? { contentUpdatedAt: raw.contentUpdatedAt }
+      : {}),
+    ...(typeof raw.polishedAt === 'number' && Number.isFinite(raw.polishedAt) && raw.polishedAt > 0
+      ? { polishedAt: raw.polishedAt }
+      : {}),
+    ...(typeof raw.polishedByModel === 'string' && raw.polishedByModel.trim()
+      ? { polishedByModel: raw.polishedByModel.trim() }
+      : {}),
+    ...(typeof raw.createdByModel === 'string' && raw.createdByModel.trim()
+      ? { createdByModel: raw.createdByModel.trim() }
+      : {}),
   };
 }
 
@@ -369,6 +381,18 @@ function normalizeCustomScenario(raw: unknown, fallbackTime: number): Scenario |
     missions,
     isCustom: true,
     createdAt: asFiniteNumber(raw.createdAt, fallbackTime),
+    ...(typeof raw.contentUpdatedAt === 'number' && Number.isFinite(raw.contentUpdatedAt) && raw.contentUpdatedAt > 0
+      ? { contentUpdatedAt: raw.contentUpdatedAt }
+      : {}),
+    ...(typeof raw.createdByModel === 'string' && raw.createdByModel.trim()
+      ? { createdByModel: raw.createdByModel.trim() }
+      : {}),
+    ...(typeof raw.polishedAt === 'number' && Number.isFinite(raw.polishedAt) && raw.polishedAt > 0
+      ? { polishedAt: raw.polishedAt }
+      : {}),
+    ...(typeof raw.polishedByModel === 'string' && raw.polishedByModel.trim()
+      ? { polishedByModel: raw.polishedByModel.trim() }
+      : {}),
   };
 }
 
@@ -536,8 +560,11 @@ export function mergeRestoredPhrases(
   let updatedCount = 0;
 
   for (const item of incoming) {
-    const key = normalizePhraseKeyForMerge(item.english);
-    const idx = merged.findIndex((p) => normalizePhraseKeyForMerge(p.english) === key);
+    let idx = merged.findIndex((p) => p.id === item.id);
+    if (idx === -1) {
+      const key = normalizePhraseKeyForMerge(item.english);
+      idx = merged.findIndex((p) => normalizePhraseKeyForMerge(p.english) === key);
+    }
     if (idx === -1) {
       merged.push(item);
       addedCount += 1;
@@ -553,15 +580,48 @@ export function mergeRestoredPhrases(
 
     const primary = preferIncomingReview ? item : current;
     const secondary = preferIncomingReview ? current : item;
-    const reviewKind = primary.reviewKind ?? secondary.reviewKind;
-    const promptEn = primary.promptEn || secondary.promptEn;
+
+    const currentContentTs = current.contentUpdatedAt ?? 0;
+    const incomingContentTs = item.contentUpdatedAt ?? 0;
+    const hasDistinctContentTimestamp = currentContentTs !== incomingContentTs;
+    const contentPrimary = hasDistinctContentTimestamp
+      ? incomingContentTs > currentContentTs
+        ? item
+        : current
+      : primary;
+    const contentSecondary = hasDistinctContentTimestamp
+      ? incomingContentTs > currentContentTs
+        ? current
+        : item
+      : secondary;
+
+    const reviewKind = contentPrimary.reviewKind ?? contentSecondary.reviewKind;
+    const promptEn = contentPrimary.promptEn || contentSecondary.promptEn;
+    const simpleAlternative =
+      contentPrimary.simpleAlternative || contentSecondary.simpleAlternative;
+    const maxContentUpdatedAt = Math.max(currentContentTs, incomingContentTs);
+
+    const currentPolishedAt = current.polishedAt ?? 0;
+    const incomingPolishedAt = item.polishedAt ?? 0;
+    const polishedWinner = incomingPolishedAt >= currentPolishedAt && incomingPolishedAt > 0
+      ? item
+      : current;
+    const createdByModel = current.createdByModel ?? item.createdByModel;
+
     merged[idx] = {
       ...current,
-      japanese: primary.japanese || secondary.japanese,
-      simpleAlternative: primary.simpleAlternative || secondary.simpleAlternative,
-      nuanceNote: primary.nuanceNote || secondary.nuanceNote,
+      english: hasDistinctContentTimestamp ? contentPrimary.english : current.english,
+      japanese: contentPrimary.japanese || contentSecondary.japanese,
+      ...(simpleAlternative ? { simpleAlternative } : {}),
+      nuanceNote: contentPrimary.nuanceNote || contentSecondary.nuanceNote,
       ...(reviewKind ? { reviewKind } : {}),
       ...(promptEn ? { promptEn } : {}),
+      ...(maxContentUpdatedAt > 0 ? { contentUpdatedAt: maxContentUpdatedAt } : {}),
+      ...(polishedWinner.polishedAt ? { polishedAt: polishedWinner.polishedAt } : {}),
+      ...(polishedWinner.polishedByModel
+        ? { polishedByModel: polishedWinner.polishedByModel }
+        : {}),
+      ...(createdByModel ? { createdByModel } : {}),
       createdAt: Math.min(current.createdAt, item.createdAt),
       lastReviewedAt: primary.lastReviewedAt,
       nextReviewAt: primary.nextReviewAt,
@@ -600,22 +660,41 @@ export function mergeRestoredSessions(
 export function mergeRestoredCustomScenarios(
   existing: Scenario[],
   incoming: Scenario[]
-): { merged: Scenario[]; addedCount: number } {
+): { merged: Scenario[]; addedCount: number; updatedCount: number } {
   const byId = new Map<string, Scenario>();
   for (const item of existing) {
     byId.set(item.id, item);
   }
 
   let addedCount = 0;
+  let updatedCount = 0;
   for (const item of incoming) {
-    if (!byId.has(item.id)) {
+    const current = byId.get(item.id);
+    if (!current) {
       byId.set(item.id, item);
       addedCount += 1;
+      continue;
+    }
+
+    const currentUpdated = current.contentUpdatedAt ?? current.polishedAt ?? 0;
+    const incomingUpdated = item.contentUpdatedAt ?? item.polishedAt ?? 0;
+    if (incomingUpdated > currentUpdated) {
+      const createdAt = Math.min(
+        current.createdAt ?? item.createdAt ?? 0,
+        item.createdAt ?? current.createdAt ?? 0
+      );
+      byId.set(item.id, {
+        ...current,
+        ...item,
+        ...(createdAt > 0 ? { createdAt } : {}),
+        createdByModel: current.createdByModel ?? item.createdByModel,
+      });
+      updatedCount += 1;
     }
   }
 
   const merged = Array.from(byId.values()).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-  return { merged, addedCount };
+  return { merged, addedCount, updatedCount };
 }
 
 export type BackupImportItem = {
@@ -649,10 +728,11 @@ export function mergeBackupBatch(
     return aTs - bTs;
   });
 
+  const existingPhraseIds = new Set(current.phrases.map((phrase) => phrase.id));
   const existingPhraseKeys = new Set(
     current.phrases.map((phrase) => normalizePhraseKeyForMerge(phrase.english))
   );
-  const updatedExistingPhraseKeys = new Set<string>();
+  const updatedExistingPhraseIds = new Set<string>();
 
   let phrases = current.phrases;
   let sessions = current.sessions;
@@ -665,8 +745,8 @@ export function mergeBackupBatch(
   for (const item of sortedBackups) {
     for (const phrase of item.data.phrases) {
       const key = normalizePhraseKeyForMerge(phrase.english);
-      if (existingPhraseKeys.has(key)) {
-        updatedExistingPhraseKeys.add(key);
+      if (existingPhraseIds.has(phrase.id) || existingPhraseKeys.has(key)) {
+        updatedExistingPhraseIds.add(existingPhraseIds.has(phrase.id) ? phrase.id : key);
       }
     }
 
@@ -696,7 +776,7 @@ export function mergeBackupBatch(
     customScenarios,
     mergedPreferencesPatch,
     addedPhrases,
-    updatedPhrases: updatedExistingPhraseKeys.size,
+    updatedPhrases: updatedExistingPhraseIds.size,
     addedSessions,
     addedCustomScenarios,
     fileCount: backups.length,

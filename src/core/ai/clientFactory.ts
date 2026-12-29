@@ -37,6 +37,40 @@ export function getProviderBadgeLabel(settings: AppSettings): string {
   }
 }
 
+export function getActiveModelId(settings: AppSettings): string {
+  if (!isProviderConfigured(settings)) return 'demo';
+  switch (settings.aiProvider) {
+    case 'gemini':
+      return `gemini:${settings.geminiModel.trim() || 'gemini-3.5-flash-lite'}`;
+    case 'openai':
+      return `openai:${settings.openaiModel.trim() || 'gpt-4o-mini'}`;
+    case 'openai_compatible':
+      return `custom:${settings.customModel.trim()}`;
+    case 'claude':
+      return `claude:${settings.claudeModel.trim() || 'claude-sonnet-4-20250514'}`;
+    case 'local':
+      return 'local:on-device';
+  }
+}
+
+export function getActiveModelDisplayLabel(settings: AppSettings): string {
+  if (!isProviderConfigured(settings)) return 'デモモード';
+  switch (settings.aiProvider) {
+    case 'gemini':
+      return `Gemini (${settings.geminiModel.trim() || 'gemini-3.5-flash-lite'})`;
+    case 'openai':
+      return `OpenAI (${settings.openaiModel.trim() || 'gpt-4o-mini'})`;
+    case 'openai_compatible': {
+      const label = /ts\.net/i.test(settings.customBaseUrl) ? '自宅AI' : '互換API';
+      return `${label} (${settings.customModel.trim()})`;
+    }
+    case 'claude':
+      return `Claude (${settings.claudeModel.trim() || 'claude-sonnet-4-20250514'})`;
+    case 'local':
+      return '端末内蔵AI';
+  }
+}
+
 export function createAiClient(
   settings: AppSettings,
   options?: { geminiBaseUrls?: string[]; localAiRuntime?: LocalAiRuntime }

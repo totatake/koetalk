@@ -26,6 +26,20 @@ import {
   type SentenceQuestionAnswer,
 } from '../tutor/sentenceTutor';
 import {
+  buildPhraseAuditJsonInstruction,
+  buildPhraseAuditSystemInstruction,
+  buildPhraseAuditUserPrompt,
+  buildScenarioAuditJsonInstruction,
+  buildScenarioAuditSystemInstruction,
+  buildScenarioAuditUserPrompt,
+  normalizePhraseAuditResult,
+  normalizeScenarioAuditResult,
+  type AuditPhrasesParams,
+  type AuditScenarioParams,
+  type PhraseAuditResult,
+  type ScenarioAuditResult,
+} from '../maintenance/contentPolish';
+import {
   buildLocalQuickReactionSummary,
   buildQuickReactionDigest,
   buildQuickReactionEvalJsonInstruction,
@@ -239,6 +253,35 @@ export class ClaudeClient implements AiConversationClient {
     ]);
     const parsed = extractJsonObject<Record<string, unknown>>(rawText);
     return normalizeSentenceQuestionAnswer(parsed, params, 'ai');
+  }
+
+  async auditPhrases(params: AuditPhrasesParams): Promise<PhraseAuditResult> {
+    const modelLabel = params.modelLabel ?? `claude:${this.model}`;
+    if (params.phrases.length === 0) {
+      return { source: 'ai', modelLabel, checkedIds: [], proposals: [] };
+    }
+    const systemText = [
+      buildPhraseAuditSystemInstruction(),
+      buildPhraseAuditJsonInstruction(),
+    ].join('\n\n');
+    const rawText = await this.requestMessages(systemText, [
+      { role: 'user', content: buildPhraseAuditUserPrompt(params.phrases) },
+    ]);
+    const parsed = extractJsonObject<Record<string, unknown>>(rawText);
+    return normalizePhraseAuditResult(parsed, { ...params, modelLabel });
+  }
+
+  async auditCustomScenario(params: AuditScenarioParams): Promise<ScenarioAuditResult> {
+    const modelLabel = params.modelLabel ?? `claude:${this.model}`;
+    const systemText = [
+      buildScenarioAuditSystemInstruction(),
+      buildScenarioAuditJsonInstruction(),
+    ].join('\n\n');
+    const rawText = await this.requestMessages(systemText, [
+      { role: 'user', content: buildScenarioAuditUserPrompt(params.scenario) },
+    ]);
+    const parsed = extractJsonObject<Record<string, unknown>>(rawText);
+    return normalizeScenarioAuditResult(parsed, { ...params, modelLabel });
   }
 
   private async resolveInputText(

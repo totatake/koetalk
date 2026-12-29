@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   SECRET_SETTING_KEYS,
   mergeBackupBatch,
+  mergeRestoredCustomScenarios,
   mergeRestoredPhrases,
   mergeRestoredSessions,
   parseBackupJson,
   serializeBackup,
 } from '../backup/backup';
+import { mergeSyncPayloads } from '../sync/driveSync';
 import { DEFAULT_SETTINGS, type PhraseItem, type Scenario, type SessionRecord } from '../types';
 import { APP_VERSION } from '../version';
 
@@ -463,5 +465,144 @@ describe('Local JSON backup & restore', () => {
     const merged = mergeRestoredPhrases([legacyPhrase], parsed.data.phrases);
     expect(merged.merged[0].reviewKind).toBe('reaction');
     expect(merged.merged[0].promptEn).toBe('Would you like that for here or to go?');
+  });
+
+  it('matches polished phrases by ID without resurrecting old wording and merges review state independently', () => {
+    const oldReviewed: PhraseItem = {
+      ...samplePhrase,
+      id: 'p-polish-1',
+      english: 'I want coffee please.',
+      japanese: 'コーヒーが欲しい。',
+      nuanceNote: '古いメモ',
+      createdAt: 1000,
+      lastReviewedAt: 9000,
+      nextReviewAt: 20000,
+      reviewCount: 5,
+      masteryLevel: 2,
+      fsrs: {
+        stability: 10,
+        difficulty: 4,
+        elapsedDays: 2,
+        scheduledDays: 7,
+        reps: 5,
+        lapses: 0,
+        state: 'review',
+      },
+    };
+    const polishedNewerContent: PhraseItem = {
+      ...samplePhrase,
+      id: 'p-polish-1',
+      english: 'Could I get a coffee, please?',
+      japanese: 'コーヒーを1杯いただけますか？',
+      nuanceNote: '丁寧で自然な注文表現です。',
+      createdAt: 1200,
+      lastReviewedAt: 2000,
+      nextReviewAt: 5000,
+      reviewCount: 1,
+      masteryLevel: 1,
+      contentUpdatedAt: 12000,
+      polishedAt: 12000,
+      polishedByModel: 'gemini:pro',
+      createdByModel: 'gemini:flash-lite',
+    };
+
+    const result = mergeRestoredPhrases([oldReviewed], [polishedNewerContent]);
+    expect(result.addedCount).toBe(0);
+    expect(result.updatedCount).toBe(1);
+    expect(result.merged).toHaveLength(1);
+    expect(result.merged[0].english).toBe('Could I get a coffee, please?');
+    expect(result.merged[0].japanese).toBe('コーヒーを1杯いただけますか？');
+    expect(result.merged[0].contentUpdatedAt).toBe(12000);
+    expect(result.merged[0].polishedByModel).toBe('gemini:pro');
+    expect(result.merged[0].createdByModel).toBe('gemini:flash-lite');
+    expect(result.merged[0].createdAt).toBe(1000);
+    expect(result.merged[0].lastReviewedAt).toBe(9000);
+    expect(result.merged[0].reviewCount).toBe(5);
+    expect(result.merged[0].masteryLevel).toBe(2);
+    expect(result.merged[0].fsrs?.stability).toBe(10);
+
+    // Reverse direction: older unpolished backup must NOT overwrite polished phrase
+    const reverse = mergeRestoredPhrases([polishedNewerContent], [oldReviewed]);
+    expect(reverse.merged).toHaveLength(1);
+    expect(reverse.merged[0].english).toBe('Could I get a coffee, please?');
+    expect(reverse.merged[0].reviewCount).toBe(5);
+    expect(reverse.merged[0].polishedByModel).toBe('gemini:pro');
+
+    const batch = mergeBackupBatch(
+      { phrases: [oldReviewed], sessions: [], customScenarios: [] },
+      [
+        {
+          data: {
+            schema: 'lingopace-backup',
+            version: 1,
+            exportedAt: '2026-12-29T12:00:00.000Z',
+            phrases: [polishedNewerContent],
+            sessions: [],
+            preferences: DEFAULT_SETTINGS,
+          },
+        },
+      ]
+    );
+    expect(batch.addedPhrases).toBe(0);
+    expect(batch.updatedPhrases).toBe(1);
+    expect(batch.phrases[0].english).toBe('Could I get a coffee, please?');
+  });
+
+  it('updates custom scenarios on backup and Drive sync when contentUpdatedAt is newer', () => {
+    const oldScenario: Scenario = {
+      id: 'custom-sync-1',
+      titleJa: '納期相談',
+      titleEn: 'Deadline Chat',
+      category: 'business',
+      level: 'intermediate',
+      estimatedMinutes: 4,
+      descriptionJa: 'テスト用シーン',
+      aiRole: 'Manager',
+      aiPersonaPrompt: 'Be kind.',
+      openingMessageEn: 'How is it going?',
+      openingMessageJa: 'どうですか？',
+      initialHints: [{ english: 'Wait two days.', japanese: '2日待って。' }],
+      warmupPhrases: [],
+      isCustom: true,
+      createdAt: 1000,
+      createdByModel: 'gemini:flash-lite',
+    };
+    const updatedScenario: Scenario = {
+      ...oldScenario,
+      initialHints: [
+        { english: 'Could we push it back by two days?', japanese: '2日後ろ倒しできますか？' },
+      ],
+      contentUpdatedAt: 9000,
+      polishedAt: 9000,
+      polishedByModel: 'gemini:pro',
+    };
+
+    const merged = mergeRestoredCustomScenarios([oldScenario], [updatedScenario]);
+    expect(merged.addedCount).toBe(0);
+    expect(merged.updatedCount).toBe(1);
+    expect(merged.merged[0].initialHints[0].english).toBe('Could we push it back by two days?');
+    expect(merged.merged[0].polishedByModel).toBe('gemini:pro');
+    expect(merged.merged[0].createdByModel).toBe('gemini:flash-lite');
+
+    const localPayload = JSON.parse(
+      serializeBackup({
+        phrases: [],
+        sessions: [],
+        customScenarios: [oldScenario],
+        settings: DEFAULT_SETTINGS,
+      })
+    );
+    const remotePayload = JSON.parse(
+      serializeBackup({
+        phrases: [],
+        sessions: [],
+        customScenarios: [updatedScenario],
+        settings: DEFAULT_SETTINGS,
+      })
+    );
+    const syncRes = mergeSyncPayloads(localPayload, remotePayload);
+    expect(syncRes.merged.customScenarios?.[0].initialHints[0].english).toBe(
+      'Could we push it back by two days?'
+    );
   });
 });

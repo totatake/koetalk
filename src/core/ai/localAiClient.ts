@@ -28,6 +28,22 @@ import {
   type SentenceQuestionAnswer,
 } from '../tutor/sentenceTutor';
 import {
+  buildPhraseAuditJsonInstruction,
+  buildPhraseAuditSystemInstruction,
+  buildPhraseAuditUserPrompt,
+  buildScenarioAuditJsonInstruction,
+  buildScenarioAuditSystemInstruction,
+  buildScenarioAuditUserPrompt,
+  buildUnavailablePhraseAudit,
+  buildUnavailableScenarioAudit,
+  normalizePhraseAuditResult,
+  normalizeScenarioAuditResult,
+  type AuditPhrasesParams,
+  type AuditScenarioParams,
+  type PhraseAuditResult,
+  type ScenarioAuditResult,
+} from '../maintenance/contentPolish';
+import {
   buildLocalQuickReactionSummary,
   buildQuickReactionDigest,
   buildQuickReactionEvalJsonInstruction,
@@ -505,5 +521,44 @@ export class LocalAiClient implements AiConversationClient {
       }
     }
     return buildLocalSentenceQuestionAnswer(params);
+  }
+
+  async auditPhrases(params: AuditPhrasesParams): Promise<PhraseAuditResult> {
+    const modelLabel = params.modelLabel ?? 'local:on-device';
+    if (params.phrases.length === 0) {
+      return { source: 'ai', modelLabel, checkedIds: [], proposals: [] };
+    }
+    if (this.runtime) {
+      const systemText = [
+        buildPhraseAuditSystemInstruction(),
+        buildPhraseAuditJsonInstruction(),
+      ].join('\n\n');
+      const parsed = await this.tryRuntimePrompt<Record<string, unknown>>(
+        systemText,
+        buildPhraseAuditUserPrompt(params.phrases)
+      );
+      if (parsed) {
+        return normalizePhraseAuditResult(parsed, { ...params, modelLabel });
+      }
+    }
+    return buildUnavailablePhraseAudit({ ...params, modelLabel });
+  }
+
+  async auditCustomScenario(params: AuditScenarioParams): Promise<ScenarioAuditResult> {
+    const modelLabel = params.modelLabel ?? 'local:on-device';
+    if (this.runtime) {
+      const systemText = [
+        buildScenarioAuditSystemInstruction(),
+        buildScenarioAuditJsonInstruction(),
+      ].join('\n\n');
+      const parsed = await this.tryRuntimePrompt<Record<string, unknown>>(
+        systemText,
+        buildScenarioAuditUserPrompt(params.scenario)
+      );
+      if (parsed) {
+        return normalizeScenarioAuditResult(parsed, { ...params, modelLabel });
+      }
+    }
+    return buildUnavailableScenarioAudit({ ...params, modelLabel });
   }
 }

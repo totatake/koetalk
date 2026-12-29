@@ -27,6 +27,20 @@ import {
   type SentenceQuestionAnswer,
 } from '../tutor/sentenceTutor';
 import {
+  buildPhraseAuditSystemInstruction,
+  buildPhraseAuditUserPrompt,
+  buildScenarioAuditSystemInstruction,
+  buildScenarioAuditUserPrompt,
+  normalizePhraseAuditResult,
+  normalizeScenarioAuditResult,
+  PHRASE_AUDIT_RESPONSE_SCHEMA,
+  SCENARIO_AUDIT_RESPONSE_SCHEMA,
+  type AuditPhrasesParams,
+  type AuditScenarioParams,
+  type PhraseAuditResult,
+  type ScenarioAuditResult,
+} from '../maintenance/contentPolish';
+import {
   buildLocalQuickReactionSummary,
   buildQuickReactionDigest,
   buildQuickReactionEvalSystemInstruction,
@@ -100,6 +114,8 @@ export interface AiConversationClient {
   evaluateQuickReactions?(params: EvaluateQuickReactionsParams): Promise<QuickReactionSummaryResult>;
   explainSentence?(params: ExplainSentenceParams): Promise<SentenceExplanation>;
   askSentenceQuestion?(params: AskSentenceQuestionParams): Promise<SentenceQuestionAnswer>;
+  auditPhrases?(params: AuditPhrasesParams): Promise<PhraseAuditResult>;
+  auditCustomScenario?(params: AuditScenarioParams): Promise<ScenarioAuditResult>;
 }
 
 const SUPPORTED_AUDIO_MIMES = new Set([
@@ -323,6 +339,29 @@ export class GeminiClient implements AiConversationClient {
       SENTENCE_QA_SCHEMA
     );
     return normalizeSentenceQuestionAnswer(parsed, params, 'ai');
+  }
+
+  async auditPhrases(params: AuditPhrasesParams): Promise<PhraseAuditResult> {
+    const modelLabel = params.modelLabel ?? `gemini:${this.model}`;
+    if (params.phrases.length === 0) {
+      return { source: 'ai', modelLabel, checkedIds: [], proposals: [] };
+    }
+    const parsed = await this.requestStructured<Record<string, unknown>>(
+      buildPhraseAuditSystemInstruction(),
+      [{ role: 'user', parts: [{ text: buildPhraseAuditUserPrompt(params.phrases) }] }],
+      PHRASE_AUDIT_RESPONSE_SCHEMA
+    );
+    return normalizePhraseAuditResult(parsed, { ...params, modelLabel });
+  }
+
+  async auditCustomScenario(params: AuditScenarioParams): Promise<ScenarioAuditResult> {
+    const modelLabel = params.modelLabel ?? `gemini:${this.model}`;
+    const parsed = await this.requestStructured<Record<string, unknown>>(
+      buildScenarioAuditSystemInstruction(),
+      [{ role: 'user', parts: [{ text: buildScenarioAuditUserPrompt(params.scenario) }] }],
+      SCENARIO_AUDIT_RESPONSE_SCHEMA
+    );
+    return normalizeScenarioAuditResult(parsed, { ...params, modelLabel });
   }
 
   private buildInputParts(

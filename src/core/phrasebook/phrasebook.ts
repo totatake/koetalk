@@ -144,3 +144,145 @@ export function recordReviewOutcome(
     fsrs: scheduled.fsrs,
   };
 }
+
+export type PhraseContentPatch = {
+  english?: string;
+  japanese?: string;
+  simpleAlternative?: string;
+  nuanceNote?: string;
+  promptEn?: string;
+  polishedAt?: number;
+  polishedByModel?: string;
+};
+
+function mergeDuplicateReviewState(primaryItem: PhraseItem, otherItem: PhraseItem): {
+  createdAt: number;
+  lastReviewedAt: number | null;
+  nextReviewAt: number;
+  reviewCount: number;
+  masteryLevel: 0 | 1 | 2 | 3;
+  fsrs: PhraseItem['fsrs'];
+} {
+  const aReviewed = primaryItem.lastReviewedAt ?? -1;
+  const bReviewed = otherItem.lastReviewedAt ?? -1;
+  const preferOther =
+    bReviewed > aReviewed ||
+    (bReviewed === aReviewed && otherItem.reviewCount > primaryItem.reviewCount);
+  const winner = preferOther ? otherItem : primaryItem;
+  const loser = preferOther ? primaryItem : otherItem;
+
+  return {
+    createdAt: Math.min(primaryItem.createdAt, otherItem.createdAt),
+    lastReviewedAt: winner.lastReviewedAt,
+    nextReviewAt: winner.nextReviewAt,
+    reviewCount: winner.reviewCount,
+    masteryLevel: winner.masteryLevel,
+    fsrs: winner.fsrs ?? loser.fsrs,
+  };
+}
+
+export function applyPhraseContentUpdate(
+  existing: PhraseItem[],
+  targetId: string,
+  patch: PhraseContentPatch,
+  now = Date.now()
+): { phrases: PhraseItem[]; updated: PhraseItem | null; removedDuplicateId?: string } {
+  const targetIndex = existing.findIndex((item) => item.id === targetId);
+  if (targetIndex === -1) {
+    return { phrases: existing, updated: null };
+  }
+
+  const current = existing[targetIndex];
+  const nextEnglish =
+    typeof patch.english === 'string' && patch.english.trim()
+      ? patch.english.trim()
+      : current.english;
+  const nextJapanese =
+    typeof patch.japanese === 'string' && patch.japanese.trim()
+      ? patch.japanese.trim()
+      : current.japanese;
+  const nextSimpleAlternative =
+    patch.simpleAlternative !== undefined
+      ? patch.simpleAlternative.trim() || undefined
+      : current.simpleAlternative;
+  const nextNuanceNote =
+    typeof patch.nuanceNote === 'string' ? patch.nuanceNote.trim() : current.nuanceNote;
+  const nextPromptEn =
+    patch.promptEn !== undefined ? patch.promptEn.trim() || undefined : current.promptEn;
+
+  const contentChanged =
+    nextEnglish !== current.english ||
+    nextJapanese !== current.japanese ||
+    nextSimpleAlternative !== current.simpleAlternative ||
+    nextNuanceNote !== current.nuanceNote ||
+    nextPromptEn !== current.promptEn;
+
+  let nextItem: PhraseItem = {
+    ...current,
+    english: nextEnglish,
+    japanese: nextJapanese,
+    ...(nextSimpleAlternative ? { simpleAlternative: nextSimpleAlternative } : { simpleAlternative: undefined }),
+    nuanceNote: nextNuanceNote,
+    ...(nextPromptEn ? { promptEn: nextPromptEn } : { promptEn: undefined }),
+    ...(contentChanged ? { contentUpdatedAt: now } : {}),
+    ...(patch.polishedAt !== undefined ? { polishedAt: patch.polishedAt } : {}),
+    ...(patch.polishedByModel !== undefined ? { polishedByModel: patch.polishedByModel } : {}),
+  };
+
+  if (!nextItem.simpleAlternative) {
+    delete nextItem.simpleAlternative;
+  }
+  if (!nextItem.promptEn) {
+    delete nextItem.promptEn;
+  }
+
+  const nextKey = normalizePhraseKey(nextItem.english);
+  const dupIndex = existing.findIndex(
+    (item) => item.id !== targetId && normalizePhraseKey(item.english) === nextKey
+  );
+
+  if (dupIndex !== -1) {
+    const duplicate = existing[dupIndex];
+    const mergedReview = mergeDuplicateReviewState(nextItem, duplicate);
+    nextItem = {
+      ...nextItem,
+      ...mergedReview,
+      simpleAlternative: nextItem.simpleAlternative || duplicate.simpleAlternative,
+      nuanceNote: nextItem.nuanceNote || duplicate.nuanceNote,
+      promptEn: nextItem.promptEn || duplicate.promptEn,
+      reviewKind: nextItem.reviewKind ?? duplicate.reviewKind,
+      createdByModel: nextItem.createdByModel ?? duplicate.createdByModel,
+    };
+    const nextList = existing
+      .map((item) => (item.id === targetId ? nextItem : item))
+      .filter((item) => item.id !== duplicate.id);
+    return { phrases: nextList, updated: nextItem, removedDuplicateId: duplicate.id };
+  }
+
+  const nextList = existing.map((item) => (item.id === targetId ? nextItem : item));
+  return { phrases: nextList, updated: nextItem };
+}
+
+export function markPhrasesAudited(
+  existing: PhraseItem[],
+  ids: string[],
+  modelLabel: string,
+  now = Date.now()
+): { phrases: PhraseItem[]; changed: PhraseItem[] } {
+  const idSet = new Set(ids);
+  if (idSet.size === 0) {
+    return { phrases: existing, changed: [] };
+  }
+  const changed: PhraseItem[] = [];
+  const phrases = existing.map((item) => {
+    if (!idSet.has(item.id)) return item;
+    const stamped: PhraseItem = {
+      ...item,
+      polishedAt: now,
+      polishedByModel: modelLabel,
+    };
+    changed.push(stamped);
+    return stamped;
+  });
+  return { phrases, changed };
+}
