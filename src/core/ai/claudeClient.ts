@@ -12,6 +12,15 @@ import {
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
 import {
+  buildLocalQuickReactionSummary,
+  buildQuickReactionDigest,
+  buildQuickReactionEvalJsonInstruction,
+  buildQuickReactionEvalSystemInstruction,
+  normalizeQuickReactionSummary,
+  type EvaluateQuickReactionsParams,
+  type QuickReactionSummaryResult,
+} from '../spontaneity/quickReaction';
+import {
   buildLearningInsightsJsonInstruction,
   buildLearningInsightsSystemInstruction,
   buildLearningInsightsUserDigest,
@@ -173,6 +182,23 @@ export class ClaudeClient implements AiConversationClient {
     ]);
     const parsed = extractJsonObject<Record<string, unknown>>(rawText);
     return normalizeLearningInsights(parsed, params, 'ai');
+  }
+
+  async evaluateQuickReactions(
+    params: EvaluateQuickReactionsParams
+  ): Promise<QuickReactionSummaryResult> {
+    if (params.attempts.length === 0) {
+      return buildLocalQuickReactionSummary(params.attempts);
+    }
+    const systemText = [
+      buildQuickReactionEvalSystemInstruction(),
+      buildQuickReactionEvalJsonInstruction(),
+    ].join('\n\n');
+    const rawText = await this.requestMessages(systemText, [
+      { role: 'user', content: buildQuickReactionDigest(params.attempts) },
+    ]);
+    const parsed = extractJsonObject<Record<string, unknown>>(rawText);
+    return normalizeQuickReactionSummary(parsed, params.attempts, 'ai');
   }
 
   private async resolveInputText(

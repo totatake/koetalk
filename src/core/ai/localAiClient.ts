@@ -12,6 +12,15 @@ import {
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
 import {
+  buildLocalQuickReactionSummary,
+  buildQuickReactionDigest,
+  buildQuickReactionEvalJsonInstruction,
+  buildQuickReactionEvalSystemInstruction,
+  normalizeQuickReactionSummary,
+  type EvaluateQuickReactionsParams,
+  type QuickReactionSummaryResult,
+} from '../spontaneity/quickReaction';
+import {
   buildLearningInsightsJsonInstruction,
   buildLearningInsightsSystemInstruction,
   buildLearningInsightsUserDigest,
@@ -425,5 +434,24 @@ export class LocalAiClient implements AiConversationClient {
       }
     }
     return buildLocalLearningInsights(params);
+  }
+
+  async evaluateQuickReactions(
+    params: EvaluateQuickReactionsParams
+  ): Promise<QuickReactionSummaryResult> {
+    if (this.runtime && params.attempts.length > 0) {
+      const systemText = [
+        buildQuickReactionEvalSystemInstruction(),
+        buildQuickReactionEvalJsonInstruction(),
+      ].join('\n\n');
+      const parsed = await this.tryRuntimePrompt<Record<string, unknown>>(
+        systemText,
+        buildQuickReactionDigest(params.attempts)
+      );
+      if (parsed) {
+        return normalizeQuickReactionSummary(parsed, params.attempts, 'ai');
+      }
+    }
+    return buildLocalQuickReactionSummary(params.attempts);
   }
 }

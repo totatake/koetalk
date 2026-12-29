@@ -13,6 +13,15 @@ import type {
   TurnInput,
 } from '../types';
 import {
+  buildLocalQuickReactionSummary,
+  buildQuickReactionDigest,
+  buildQuickReactionEvalSystemInstruction,
+  normalizeQuickReactionSummary,
+  QUICK_REACTION_EVAL_SCHEMA,
+  type EvaluateQuickReactionsParams,
+  type QuickReactionSummaryResult,
+} from '../spontaneity/quickReaction';
+import {
   buildLearningInsightsSystemInstruction,
   buildLearningInsightsUserDigest,
   buildLocalLearningInsights,
@@ -74,6 +83,7 @@ export interface AiConversationClient {
   evaluatePronunciation(params: EvaluatePronunciationParams): Promise<PronunciationEvalResponse>;
   generateScenario?(params: GenerateScenarioParams): Promise<Scenario>;
   generateLearningInsights?(params: GenerateLearningInsightsParams): Promise<LearningInsightsResult>;
+  evaluateQuickReactions?(params: EvaluateQuickReactionsParams): Promise<QuickReactionSummaryResult>;
 }
 
 const SUPPORTED_AUDIO_MIMES = new Set([
@@ -263,6 +273,20 @@ export class GeminiClient implements AiConversationClient {
       LEARNING_INSIGHTS_RESPONSE_SCHEMA
     );
     return normalizeLearningInsights(parsed, params, 'ai');
+  }
+
+  async evaluateQuickReactions(
+    params: EvaluateQuickReactionsParams
+  ): Promise<QuickReactionSummaryResult> {
+    if (params.attempts.length === 0) {
+      return buildLocalQuickReactionSummary(params.attempts);
+    }
+    const parsed = await this.requestStructured<Record<string, unknown>>(
+      buildQuickReactionEvalSystemInstruction(),
+      [{ role: 'user', parts: [{ text: buildQuickReactionDigest(params.attempts) }] }],
+      QUICK_REACTION_EVAL_SCHEMA
+    );
+    return normalizeQuickReactionSummary(parsed, params.attempts, 'ai');
   }
 
   private buildInputParts(

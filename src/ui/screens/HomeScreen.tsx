@@ -32,6 +32,8 @@ type HomeScreenProps = {
   onStartRoleplayDirect: (scenario: Scenario) => void;
   onStartReview: () => void;
   onOpenSettings: () => void;
+  onStartQuickReaction?: () => void;
+  onStartCompressedSpeaking?: () => void;
 };
 
 const GOAL_PRESETS = [3, 5, 10, 15];
@@ -56,6 +58,8 @@ export function HomeScreen({
   onStartRoleplayDirect,
   onStartReview,
   onOpenSettings,
+  onStartQuickReaction,
+  onStartCompressedSpeaking,
 }: HomeScreenProps) {
   const {
     phrases,
@@ -326,6 +330,49 @@ export function HomeScreen({
             <SparklesIcon size={16} />
             サンプル3問で3分復習を試す
           </button>
+        </section>
+      )}
+
+      {(onStartQuickReaction || onStartCompressedSpeaking) && (
+        <section
+          id="home-spontaneity-strip"
+          className="spontaneity-strip"
+          aria-label="瞬発力トレーニング"
+        >
+          <p className="spontaneity-strip__title">
+            <SparklesIcon size={13} style={{ color: 'var(--accent-coral)' }} />
+            瞬発力トレーニング · 1〜2分
+          </p>
+          <div className="spontaneity-strip__grid">
+            {onStartQuickReaction && (
+              <button
+                id="home-quick-reaction-btn"
+                type="button"
+                className="spontaneity-btn"
+                onClick={() => {
+                  player.unlock?.();
+                  onStartQuickReaction();
+                }}
+              >
+                <strong>英語3秒リアクション</strong>
+                <span>字幕なし5連発・反射トレ</span>
+              </button>
+            )}
+            {onStartCompressedSpeaking && (
+              <button
+                id="home-compressed-speaking-btn"
+                type="button"
+                className="spontaneity-btn"
+                onClick={() => {
+                  player.unlock?.();
+                  onStartCompressedSpeaking();
+                }}
+              >
+                <strong>45→30→20秒トーク</strong>
+                <span>3周圧縮で流暢さ強化</span>
+              </button>
+            )}
+          </div>
         </section>
       )}
 

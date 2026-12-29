@@ -6,6 +6,11 @@ import type {
   SuggestedResponse,
 } from '../types';
 import {
+  buildLocalQuickReactionSummary,
+  type EvaluateQuickReactionsParams,
+  type QuickReactionSummaryResult,
+} from '../spontaneity/quickReaction';
+import {
   buildLocalLearningInsights,
   type GenerateLearningInsightsParams,
   type LearningInsightsResult,
@@ -483,5 +488,11 @@ export class DemoConversationClient implements AiConversationClient {
     params: GenerateLearningInsightsParams
   ): Promise<LearningInsightsResult> {
     return buildLocalLearningInsights(params);
+  }
+
+  async evaluateQuickReactions(
+    params: EvaluateQuickReactionsParams
+  ): Promise<QuickReactionSummaryResult> {
+    return buildLocalQuickReactionSummary(params.attempts);
   }
 }

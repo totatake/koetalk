@@ -5,11 +5,13 @@ import type { Scenario } from './core/types';
 import { BottomNav, type NavTab } from './ui/components/BottomNav';
 import { AppProvider } from './ui/context/AppContext';
 import { useApp } from './ui/context/appContextStore';
+import { CompressedSpeakingScreen } from './ui/screens/CompressedSpeakingScreen';
 import { HistoryScreen } from './ui/screens/HistoryScreen';
 import { HomeScreen } from './ui/screens/HomeScreen';
 import { PhrasebookScreen } from './ui/screens/PhrasebookScreen';
 import { PhraseRelayScreen } from './ui/screens/PhraseRelayScreen';
 import { PronunciationDrillScreen } from './ui/screens/PronunciationDrillScreen';
+import { QuickReactionScreen } from './ui/screens/QuickReactionScreen';
 import { ReviewScreen } from './ui/screens/ReviewScreen';
 import { RoleplayScreen } from './ui/screens/RoleplayScreen';
 import { SettingsScreen } from './ui/screens/SettingsScreen';
@@ -21,7 +23,9 @@ type ActiveView =
   | { kind: 'roleplay'; scenario: Scenario }
   | { kind: 'review' }
   | { kind: 'pronunciation_drill'; hotspot: PronunciationHotspot }
-  | { kind: 'phrase_relay' };
+  | { kind: 'phrase_relay' }
+  | { kind: 'quick_reaction' }
+  | { kind: 'compressed_speaking' };
 
 function AppShell() {
   const { phrases, isReady } = useApp();
@@ -54,6 +58,8 @@ function AppShell() {
             onStartRoleplayDirect={(scenario) => setView({ kind: 'roleplay', scenario })}
             onStartReview={() => setView({ kind: 'review' })}
             onOpenSettings={() => setView({ kind: 'tab', tab: 'settings' })}
+            onStartQuickReaction={() => setView({ kind: 'quick_reaction' })}
+            onStartCompressedSpeaking={() => setView({ kind: 'compressed_speaking' })}
           />
         )}
 
@@ -108,6 +114,14 @@ function AppShell() {
 
         {view.kind === 'phrase_relay' && (
           <PhraseRelayScreen onBack={() => setView({ kind: 'tab', tab: 'phrases' })} />
+        )}
+
+        {view.kind === 'quick_reaction' && (
+          <QuickReactionScreen onBack={() => setView({ kind: 'tab', tab: 'home' })} />
+        )}
+
+        {view.kind === 'compressed_speaking' && (
+          <CompressedSpeakingScreen onBack={() => setView({ kind: 'tab', tab: 'home' })} />
         )}
 
         {view.kind === 'tab' && (

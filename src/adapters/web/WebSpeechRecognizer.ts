@@ -38,7 +38,7 @@ export class WebSpeechRecognizer implements SpeechRecognizer {
     return getRecognitionCtor() !== null;
   }
 
-  start(lang = 'en-US'): Promise<string> {
+  start(lang = 'en-US', options?: { continuous?: boolean }): Promise<string> {
     const Ctor = getRecognitionCtor();
     if (!Ctor) {
       return Promise.reject(new Error('このブラウザは音声認識に対応していません。キーボード入力をご利用ください。'));
@@ -51,7 +51,7 @@ export class WebSpeechRecognizer implements SpeechRecognizer {
       rec.lang = lang;
       rec.interimResults = false;
       rec.maxAlternatives = 1;
-      rec.continuous = false;
+      rec.continuous = Boolean(options?.continuous);
 
       let finalTranscript = '';
       let settled = false;

@@ -3654,6 +3654,81 @@ p {
   line-height: 1;
 }
 
+/* Phase 7-4: Home Spontaneity Strip & Compressed Speaking Timer */
+.spontaneity-strip {
+  background: var(--bg-surface);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-lg);
+  padding: 11px 12px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.spontaneity-strip__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.spontaneity-strip__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.spontaneity-btn {
+  appearance: none;
+  border: 1px solid var(--line-soft);
+  background: var(--bg-canvas);
+  color: var(--ink-primary);
+  border-radius: var(--radius-md);
+  padding: 10px 9px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.1s ease;
+}
+
+.spontaneity-btn:hover {
+  border-color: var(--accent-coral);
+}
+
+.spontaneity-btn:active {
+  transform: scale(0.98);
+}
+
+.spontaneity-btn strong {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-primary);
+}
+
+.spontaneity-btn span {
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.compressed-timer-ring {
+  width: 100%;
+  padding: 16px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1.5px solid var(--coach-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
 
 
 
