@@ -387,10 +387,17 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
           {revealed && (
             <div className="review-answer-box">
               <div className="row-between">
-                <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coach-ink)' }}>
+                <span
+                  style={{
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    color: 'var(--coach-ink)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
                   {isReaction ? '返答のお手本' : 'お手本表現'}
                 </span>
-                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                <div style={{ display: 'flex', gap: 5 }}>
                   <button
                     type="button"
                     className="msg-audio-btn"
@@ -406,36 +413,6 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                   >
                     0.75x
                   </button>
-                  <button
-                    id="review-tutor-btn"
-                    type="button"
-                    className="msg-audio-btn msg-tutor-btn"
-                    onClick={() =>
-                      openSentenceTutor(
-                        isReaction
-                          ? {
-                              english: currentPhrase.english,
-                              tipJa: currentPhrase.nuanceNote,
-                              scenarioId: currentPhrase.scenarioId,
-                              scenarioTitleJa: currentPhrase.scenarioTitleJa,
-                              contextJa: `3分復習・リアクション返答（相手: ${
-                                reactionPromptEn ? `${reactionPromptEn} / ` : ''
-                              }${currentPhrase.japanese}）`,
-                            }
-                          : {
-                              english: currentPhrase.english,
-                              japanese: currentPhrase.japanese,
-                              tipJa: currentPhrase.nuanceNote,
-                              scenarioId: currentPhrase.scenarioId,
-                              scenarioTitleJa: currentPhrase.scenarioTitleJa,
-                              contextJa: '3分復習・お手本表現',
-                            }
-                      )
-                    }
-                  >
-                    <HelpCircleIcon size={13} />
-                    解説・質問
-                  </button>
                 </div>
               </div>
               <p className="review-answer-box__en">{currentPhrase.english}</p>
@@ -447,6 +424,38 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
               <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginTop: 2 }}>
                 {currentPhrase.nuanceNote}
               </p>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+                <button
+                  id="review-tutor-btn"
+                  type="button"
+                  className="msg-audio-btn msg-tutor-btn"
+                  onClick={() =>
+                    openSentenceTutor(
+                      isReaction
+                        ? {
+                            english: currentPhrase.english,
+                            tipJa: currentPhrase.nuanceNote,
+                            scenarioId: currentPhrase.scenarioId,
+                            scenarioTitleJa: currentPhrase.scenarioTitleJa,
+                            contextJa: `3分復習・リアクション返答（相手: ${
+                              reactionPromptEn ? `${reactionPromptEn} / ` : ''
+                            }${currentPhrase.japanese}）`,
+                          }
+                        : {
+                            english: currentPhrase.english,
+                            japanese: currentPhrase.japanese,
+                            tipJa: currentPhrase.nuanceNote,
+                            scenarioId: currentPhrase.scenarioId,
+                            scenarioTitleJa: currentPhrase.scenarioTitleJa,
+                            contextJa: '3分復習・お手本表現',
+                          }
+                    )
+                  }
+                >
+                  <HelpCircleIcon size={13} />
+                  解説・質問
+                </button>
+              </div>
             </div>
           )}
 

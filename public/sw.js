@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lingopace-shell-v23';
+const CACHE_NAME = 'lingopace-shell-v24';
 const APP_SHELL = [
   './',
   './manifest.webmanifest',

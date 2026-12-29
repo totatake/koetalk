@@ -422,11 +422,8 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
           </div>
 
           <div className="warmup-card__tip">
-            <div className="row-between" style={{ gap: 8, alignItems: 'flex-start' }}>
-              <span>
-                <strong>ワンポイント：</strong>
-                {activeTip}
-              </span>
+            <div className="warmup-card__tip-head">
+              <strong className="warmup-card__tip-label">ワンポイント</strong>
               {!showPatternVeil && (
                 <button
                   id="warmup-tutor-btn"
@@ -452,6 +449,7 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
                 </button>
               )}
             </div>
+            <p className="warmup-card__tip-body">{activeTip}</p>
           </div>
 
           {evaluating && (
