@@ -8,6 +8,7 @@ import { useApp } from './ui/context/appContextStore';
 import { HistoryScreen } from './ui/screens/HistoryScreen';
 import { HomeScreen } from './ui/screens/HomeScreen';
 import { PhrasebookScreen } from './ui/screens/PhrasebookScreen';
+import { PhraseRelayScreen } from './ui/screens/PhraseRelayScreen';
 import { PronunciationDrillScreen } from './ui/screens/PronunciationDrillScreen';
 import { ReviewScreen } from './ui/screens/ReviewScreen';
 import { RoleplayScreen } from './ui/screens/RoleplayScreen';
@@ -19,7 +20,8 @@ type ActiveView =
   | { kind: 'warmup'; scenario: Scenario }
   | { kind: 'roleplay'; scenario: Scenario }
   | { kind: 'review' }
-  | { kind: 'pronunciation_drill'; hotspot: PronunciationHotspot };
+  | { kind: 'pronunciation_drill'; hotspot: PronunciationHotspot }
+  | { kind: 'phrase_relay' };
 
 function AppShell() {
   const { phrases, isReady } = useApp();
@@ -56,7 +58,10 @@ function AppShell() {
         )}
 
         {view.kind === 'tab' && view.tab === 'phrases' && (
-          <PhrasebookScreen onStartReview={() => setView({ kind: 'review' })} />
+          <PhrasebookScreen
+            onStartReview={() => setView({ kind: 'review' })}
+            onStartRelay={() => setView({ kind: 'phrase_relay' })}
+          />
         )}
 
         {view.kind === 'tab' && view.tab === 'history' && (
@@ -99,6 +104,10 @@ function AppShell() {
             hotspot={view.hotspot}
             onBack={() => setView({ kind: 'tab', tab: 'history' })}
           />
+        )}
+
+        {view.kind === 'phrase_relay' && (
+          <PhraseRelayScreen onBack={() => setView({ kind: 'tab', tab: 'phrases' })} />
         )}
 
         {view.kind === 'tab' && (

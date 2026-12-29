@@ -5,6 +5,7 @@ import { BookOpenIcon, SparklesIcon, TrashIcon, VolumeIcon } from '../components
 
 type PhrasebookScreenProps = {
   onStartReview: () => void;
+  onStartRelay?: () => void;
 };
 
 type PhraseFilter = 'all' | 'due' | 'mastered';
@@ -18,7 +19,7 @@ function formatNextDue(nextReviewAt: number, now: number): string {
   return `あと${days}日`;
 }
 
-export function PhrasebookScreen({ onStartReview }: PhrasebookScreenProps) {
+export function PhrasebookScreen({ onStartReview, onStartRelay }: PhrasebookScreenProps) {
   const { phrases, removePhrase, seedSamplePhrases, player, settings } = useApp();
   const [filter, setFilter] = useState<PhraseFilter>('all');
   const [now] = useState(() => Date.now());
@@ -32,7 +33,7 @@ export function PhrasebookScreen({ onStartReview }: PhrasebookScreenProps) {
 
   return (
     <main className="screen-scroll screen-scroll--with-nav">
-      <header className="home-header" style={{ marginBottom: 14 }}>
+      <header className="home-header" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
         <div>
           <h1 className="home-title" style={{ fontSize: 21 }}>
             フレーズ帳
@@ -43,18 +44,33 @@ export function PhrasebookScreen({ onStartReview }: PhrasebookScreenProps) {
         </div>
 
         {phrases.length > 0 && (
-          <button
-            id="phrasebook-start-review"
-            type="button"
-            className="scenario-card__start"
-            onClick={() => {
-              player.unlock?.();
-              onStartReview();
-            }}
-          >
-            <SparklesIcon size={14} />
-            3分復習
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {onStartRelay && (
+              <button
+                id="phrasebook-start-relay"
+                type="button"
+                className="hotspot-drill-btn"
+                onClick={() => {
+                  player.unlock?.();
+                  onStartRelay();
+                }}
+              >
+                即答リレー
+              </button>
+            )}
+            <button
+              id="phrasebook-start-review"
+              type="button"
+              className="scenario-card__start"
+              onClick={() => {
+                player.unlock?.();
+                onStartReview();
+              }}
+            >
+              <SparklesIcon size={14} />
+              3分復習
+            </button>
+          </div>
         )}
       </header>
 
@@ -91,13 +107,30 @@ export function PhrasebookScreen({ onStartReview }: PhrasebookScreenProps) {
             会話中に日本語で聞くと、その表現が自動でここに追加されます。
           </p>
           {phrases.length === 0 && (
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => void seedSamplePhrases()}
-            >
-              サンプル3フレーズを追加する
-            </button>
+            <div className="stack-sm" style={{ width: '100%' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ width: '100%' }}
+                onClick={() => void seedSamplePhrases()}
+              >
+                サンプル3フレーズを追加する
+              </button>
+              {onStartRelay && (
+                <button
+                  id="phrasebook-starter-relay"
+                  type="button"
+                  className="hotspot-drill-btn"
+                  style={{ alignSelf: 'center', padding: '7px 14px' }}
+                  onClick={() => {
+                    player.unlock?.();
+                    onStartRelay();
+                  }}
+                >
+                  サンプル5問で即答リレーを試す
+                </button>
+              )}
+            </div>
           )}
         </div>
       ) : (
