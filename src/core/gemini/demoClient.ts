@@ -6,6 +6,11 @@ import type {
   SuggestedResponse,
 } from '../types';
 import {
+  buildLocalLearningInsights,
+  type GenerateLearningInsightsParams,
+  type LearningInsightsResult,
+} from '../analytics/learningInsights';
+import {
   buildFallbackCustomScenario,
   type GenerateScenarioParams,
 } from '../scenarios/scenarioGenerator';
@@ -472,5 +477,11 @@ export class DemoConversationClient implements AiConversationClient {
 
   async generateScenario(params: GenerateScenarioParams): Promise<Scenario> {
     return buildFallbackCustomScenario(params);
+  }
+
+  async generateLearningInsights(
+    params: GenerateLearningInsightsParams
+  ): Promise<LearningInsightsResult> {
+    return buildLocalLearningInsights(params);
   }
 }

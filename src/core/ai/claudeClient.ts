@@ -12,6 +12,16 @@ import {
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
 import {
+  buildLearningInsightsJsonInstruction,
+  buildLearningInsightsSystemInstruction,
+  buildLearningInsightsUserDigest,
+  buildLocalLearningInsights,
+  normalizeLearningInsights,
+  selectSessionsForInsights,
+  type GenerateLearningInsightsParams,
+  type LearningInsightsResult,
+} from '../analytics/learningInsights';
+import {
   buildScenarioGenJsonInstruction,
   buildScenarioGenSystemInstruction,
   normalizeGeneratedScenario,
@@ -146,6 +156,23 @@ export class ClaudeClient implements AiConversationClient {
     ]);
     const parsed = extractJsonObject<Record<string, unknown>>(rawText);
     return normalizeGeneratedScenario(parsed, params);
+  }
+
+  async generateLearningInsights(
+    params: GenerateLearningInsightsParams
+  ): Promise<LearningInsightsResult> {
+    if (selectSessionsForInsights(params.sessions, 5).length === 0) {
+      return buildLocalLearningInsights(params);
+    }
+    const systemText = [
+      buildLearningInsightsSystemInstruction(params),
+      buildLearningInsightsJsonInstruction(),
+    ].join('\n\n');
+    const rawText = await this.requestMessages(systemText, [
+      { role: 'user', content: buildLearningInsightsUserDigest(params) },
+    ]);
+    const parsed = extractJsonObject<Record<string, unknown>>(rawText);
+    return normalizeLearningInsights(parsed, params, 'ai');
   }
 
   private async resolveInputText(

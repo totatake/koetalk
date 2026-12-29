@@ -65,6 +65,7 @@ function AppShell() {
             onStartPronunciationDrill={(hotspot) =>
               setView({ kind: 'pronunciation_drill', hotspot })
             }
+            onStartScenarioWarmup={(scenario) => setView({ kind: 'warmup', scenario })}
           />
         )}
 

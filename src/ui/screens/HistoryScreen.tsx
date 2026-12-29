@@ -1,20 +1,33 @@
 import { useMemo, useState } from 'react';
 import { computeStudyAnalytics, type PronunciationHotspot } from '../../core/analytics/analytics';
 import { buildMonthlyStudyCalendar, toLocalDateKey } from '../../core/analytics/calendar';
+import {
+  buildLocalLearningInsights,
+  createPhraseFromInsight,
+  selectSessionsForInsights,
+  type DerivedRoleplayIdea,
+  type ExpressionUpgradeSuggestion,
+  type LearningInsightsResult,
+} from '../../core/analytics/learningInsights';
 import { STARTER_PRONUNCIATION_HOTSPOTS } from '../../core/pronunciation/hotspotDrill';
+import { buildFallbackCustomScenario } from '../../core/scenarios/scenarioGenerator';
 import { CATEGORY_LABELS, LEVEL_LABELS } from '../../core/scenarios/scenarios';
+import type { Scenario } from '../../core/types';
 import { useApp } from '../context/appContextStore';
 import {
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
   SparklesIcon,
   TrashIcon,
+  VolumeIcon,
 } from '../components/Icons';
 
 type HistoryScreenProps = {
   onStartReview?: () => void;
   onStartPronunciationDrill?: (hotspot: PronunciationHotspot) => void;
+  onStartScenarioWarmup?: (scenario: Scenario) => void;
 };
 
 const WEEKDAYS_JA = ['日', '月', '火', '水', '木', '金', '土'];
@@ -28,11 +41,26 @@ function formatDate(ts: number): string {
   return `${month}/${day} ${hours}:${mins}`;
 }
 
+function normalizePhraseKey(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export function HistoryScreen({
   onStartReview,
   onStartPronunciationDrill,
+  onStartScenarioWarmup,
 }: HistoryScreenProps) {
-  const { sessions, phrases, removeSession, player } = useApp();
+  const {
+    sessions,
+    phrases,
+    settings,
+    removeSession,
+    player,
+    getAiClient,
+    addOrUpdatePhrase,
+    saveCustomScenario,
+    isLiveMode,
+  } = useApp();
   const [activeSubTab, setActiveSubTab] = useState<'dashboard' | 'sessions'>('dashboard');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
@@ -41,10 +69,24 @@ export function HistoryScreen({
     return { year: d.getFullYear(), monthIndex: d.getMonth() };
   });
   const [selectedDateKey, setSelectedDateKey] = useState(() => toLocalDateKey(now));
+  const [insights, setInsights] = useState<LearningInsightsResult | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsNote, setInsightsNote] = useState<string | null>(null);
+  const [creatingIdeaId, setCreatingIdeaId] = useState<string | null>(null);
 
   const analytics = useMemo(
     () => computeStudyAnalytics(sessions, phrases, now),
     [sessions, phrases, now]
+  );
+
+  const analyzableSessions = useMemo(() => selectSessionsForInsights(sessions, 5), [sessions]);
+  const freetalkAnalyzableCount = useMemo(
+    () => analyzableSessions.filter((s) => s.category === 'freetalk').length,
+    [analyzableSessions]
+  );
+  const savedPhraseKeys = useMemo(
+    () => new Set(phrases.map((p) => normalizePhraseKey(p.english))),
+    [phrases]
   );
 
   const calendar = useMemo(
@@ -63,6 +105,68 @@ export function HistoryScreen({
       const next = new Date(prev.year, prev.monthIndex + delta, 1);
       return { year: next.getFullYear(), monthIndex: next.getMonth() };
     });
+  };
+
+  const handleGenerateInsights = async () => {
+    if (insightsLoading) return;
+    setInsightsLoading(true);
+    setInsightsNote(null);
+    const params = {
+      sessions,
+      existingPhrases: phrases,
+      pronunciationHotspots: analytics.pronunciationHotspots,
+    };
+    try {
+      const client = getAiClient();
+      const result = client.generateLearningInsights
+        ? await client.generateLearningInsights(params)
+        : buildLocalLearningInsights(params);
+      setInsights(result);
+    } catch {
+      const fallback = buildLocalLearningInsights(params);
+      setInsights(fallback);
+      setInsightsNote('AI分析に接続できなかったため、履歴からローカル抽出しました。');
+    } finally {
+      setInsightsLoading(false);
+    }
+  };
+
+  const handleSaveInsightPhrase = async (tip: ExpressionUpgradeSuggestion) => {
+    await addOrUpdatePhrase(createPhraseFromInsight(tip));
+  };
+
+  const handleCreateFromIdea = async (idea: DerivedRoleplayIdea) => {
+    if (creatingIdeaId) return;
+    setCreatingIdeaId(idea.id);
+    setInsightsNote(null);
+    try {
+      const client = getAiClient();
+      const generated = client.generateScenario
+        ? await client.generateScenario({
+            promptJa: idea.promptJa,
+            level: idea.level,
+            category: idea.category,
+          })
+        : buildFallbackCustomScenario({
+            promptJa: idea.promptJa,
+            level: idea.level,
+            category: idea.category,
+          });
+      await saveCustomScenario(generated);
+      player.unlock?.();
+      onStartScenarioWarmup?.(generated);
+    } catch {
+      const fallback = buildFallbackCustomScenario({
+        promptJa: idea.promptJa,
+        level: idea.level,
+        category: idea.category,
+      });
+      await saveCustomScenario(fallback);
+      player.unlock?.();
+      onStartScenarioWarmup?.(fallback);
+    } finally {
+      setCreatingIdeaId(null);
+    }
   };
 
   const maxWeeklyTurns = Math.max(1, ...analytics.weeklyTrend.map((w) => w.turns));
@@ -428,6 +532,144 @@ export function HistoryScreen({
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+          </section>
+
+          {/* On-Demand Learning Insights & Derived Roleplay Ideas */}
+          <section
+            id="history-insights-card"
+            className="dashboard-card"
+            aria-label="履歴からの学習提案"
+          >
+            <div className="row-between" style={{ gap: 8 }}>
+              <h2 className="dashboard-card__title">履歴からの学習提案</h2>
+              {insights && (
+                <span
+                  className={`insight-source-tag ${
+                    insights.source === 'local' ? 'insight-source-tag--local' : ''
+                  }`}
+                >
+                  {insights.source === 'ai' ? 'AI分析' : 'ローカル抽出'}
+                </span>
+              )}
+            </div>
+
+            <p className="dashboard-empty-text">
+              {analyzableSessions.length > 0
+                ? `直近 ${analyzableSessions.length} 件の会話${freetalkAnalyzableCount > 0 ? `（フリートーク ${freetalkAnalyzableCount} 件優先）` : ''}から、表現アップグレードと次のロールプレイ候補を提案します。${isLiveMode ? '' : '（現在はローカル抽出で動作）'}`
+                : '会話履歴がまだありません。ロールプレイやフリートークを終えると、表現の提案と派生シーン候補を作成できます。'}
+            </p>
+
+            <button
+              id="generate-insights-btn"
+              type="button"
+              className="btn-secondary"
+              style={{ width: '100%' }}
+              disabled={insightsLoading}
+              onClick={() => void handleGenerateInsights()}
+            >
+              <SparklesIcon size={15} />
+              {insightsLoading
+                ? '分析中...'
+                : insights
+                  ? '再分析する'
+                  : '過去の会話から提案を作る'}
+            </button>
+
+            {insightsNote && (
+              <p style={{ fontSize: 11.5, color: 'var(--warn-ink)', margin: 0 }}>{insightsNote}</p>
+            )}
+
+            {insights && (
+              <div className="stack-sm" style={{ marginTop: 4 }}>
+                <p style={{ fontSize: 12.5, color: 'var(--ink-primary)', lineHeight: 1.5, margin: 0 }}>
+                  {insights.summaryJa}
+                </p>
+
+                {insights.expressionTips.length > 0 && (
+                  <div className="stack-sm">
+                    <p style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--ink-secondary)', margin: 0 }}>
+                      表現アップグレード
+                    </p>
+                    {insights.expressionTips.map((tip) => {
+                      const alreadySaved = savedPhraseKeys.has(normalizePhraseKey(tip.upgradedEnglish));
+                      return (
+                        <div key={tip.id} className="insight-item">
+                          {tip.originalExcerpt && (
+                            <p className="insight-item__orig">{tip.originalExcerpt}</p>
+                          )}
+                          <p className="insight-item__en">{tip.upgradedEnglish}</p>
+                          <p className="insight-item__ja">{tip.japanese}</p>
+                          <p className="hotspot-row__tip">{tip.reasonJa}</p>
+                          <div className="insight-actions">
+                            <button
+                              type="button"
+                              className="msg-audio-btn"
+                              onClick={() => {
+                                player.unlock?.();
+                                void player.speakText(tip.upgradedEnglish, 'en-US', {
+                                  rate: settings.speechRate,
+                                });
+                              }}
+                            >
+                              <VolumeIcon size={12} />
+                              聞く
+                            </button>
+                            <button
+                              type="button"
+                              className={alreadySaved ? 'hotspot-badge--improving' : 'hotspot-drill-btn'}
+                              style={alreadySaved ? { border: 'none', padding: '5px 10px' } : undefined}
+                              disabled={alreadySaved}
+                              onClick={() => void handleSaveInsightPhrase(tip)}
+                            >
+                              {alreadySaved ? (
+                                <>
+                                  <CheckIcon size={12} /> 保存済み
+                                </>
+                              ) : (
+                                'フレーズ帳に保存'
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {insights.roleplayIdeas.length > 0 && (
+                  <div className="stack-sm">
+                    <p style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--ink-secondary)', margin: 0 }}>
+                      履歴からのロールプレイ候補
+                    </p>
+                    {insights.roleplayIdeas.map((idea) => (
+                      <div key={idea.id} className="insight-item">
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                          <span className={`level-badge level-badge--${idea.level}`}>
+                            {LEVEL_LABELS[idea.level]}
+                          </span>
+                          <span className="level-badge">{CATEGORY_LABELS[idea.category]}</span>
+                        </div>
+                        <p className="hotspot-row__label" style={{ margin: '2px 0 0' }}>
+                          {idea.titleJa}
+                        </p>
+                        <p className="hotspot-row__tip">{idea.reasonJa}</p>
+                        <div className="insight-actions">
+                          <button
+                            type="button"
+                            className="hotspot-drill-btn"
+                            disabled={creatingIdeaId !== null}
+                            onClick={() => void handleCreateFromIdea(idea)}
+                          >
+                            {creatingIdeaId === idea.id ? '作成中...' : 'シーンを作成して練習'}
+                            <ChevronRightIcon size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </section>

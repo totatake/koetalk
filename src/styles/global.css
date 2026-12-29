@@ -2598,6 +2598,61 @@ p {
   margin-top: 6px;
 }
 
+.insight-source-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+  white-space: nowrap;
+}
+
+.insight-source-tag--local {
+  background: #f5efe6;
+  color: #7c582b;
+}
+
+.insight-item {
+  background: var(--bg-canvas);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.insight-item__orig {
+  font-size: 11px;
+  color: var(--ink-tertiary);
+  text-decoration: line-through;
+  margin: 0;
+}
+
+.insight-item__en {
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.insight-item__ja {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  margin: 0;
+}
+
+.insight-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+}
+
 .settings-details {
   background: var(--bg-canvas);
   border: 1px solid var(--line-soft);

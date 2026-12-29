@@ -12,6 +12,16 @@ import type {
   Scenario,
   TurnInput,
 } from '../types';
+import {
+  buildLearningInsightsSystemInstruction,
+  buildLearningInsightsUserDigest,
+  buildLocalLearningInsights,
+  LEARNING_INSIGHTS_RESPONSE_SCHEMA,
+  normalizeLearningInsights,
+  selectSessionsForInsights,
+  type GenerateLearningInsightsParams,
+  type LearningInsightsResult,
+} from '../analytics/learningInsights';
 import type { AdaptiveLearnerContext } from '../conversation/adaptiveContext';
 import {
   buildScenarioGenSystemInstruction,
@@ -63,6 +73,7 @@ export interface AiConversationClient {
   evaluateReview(params: EvaluateReviewParams): Promise<ReviewEvalResponse>;
   evaluatePronunciation(params: EvaluatePronunciationParams): Promise<PronunciationEvalResponse>;
   generateScenario?(params: GenerateScenarioParams): Promise<Scenario>;
+  generateLearningInsights?(params: GenerateLearningInsightsParams): Promise<LearningInsightsResult>;
 }
 
 const SUPPORTED_AUDIO_MIMES = new Set([
@@ -236,6 +247,22 @@ export class GeminiClient implements AiConversationClient {
       SCENARIO_GEN_RESPONSE_SCHEMA
     );
     return normalizeGeneratedScenario(parsed, params);
+  }
+
+  async generateLearningInsights(
+    params: GenerateLearningInsightsParams
+  ): Promise<LearningInsightsResult> {
+    if (selectSessionsForInsights(params.sessions, 5).length === 0) {
+      return buildLocalLearningInsights(params);
+    }
+    const systemText = buildLearningInsightsSystemInstruction(params);
+    const digest = buildLearningInsightsUserDigest(params);
+    const parsed = await this.requestStructured<Record<string, unknown>>(
+      systemText,
+      [{ role: 'user', parts: [{ text: digest }] }],
+      LEARNING_INSIGHTS_RESPONSE_SCHEMA
+    );
+    return normalizeLearningInsights(parsed, params, 'ai');
   }
 
   private buildInputParts(

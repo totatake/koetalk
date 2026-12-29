@@ -12,6 +12,16 @@ import {
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
 import {
+  buildLearningInsightsJsonInstruction,
+  buildLearningInsightsSystemInstruction,
+  buildLearningInsightsUserDigest,
+  buildLocalLearningInsights,
+  normalizeLearningInsights,
+  selectSessionsForInsights,
+  type GenerateLearningInsightsParams,
+  type LearningInsightsResult,
+} from '../analytics/learningInsights';
+import {
   buildFallbackCustomScenario,
   buildScenarioGenJsonInstruction,
   buildScenarioGenSystemInstruction,
@@ -396,5 +406,24 @@ export class LocalAiClient implements AiConversationClient {
       }
     }
     return buildFallbackCustomScenario(params);
+  }
+
+  async generateLearningInsights(
+    params: GenerateLearningInsightsParams
+  ): Promise<LearningInsightsResult> {
+    if (this.runtime && selectSessionsForInsights(params.sessions, 5).length > 0) {
+      const systemText = [
+        buildLearningInsightsSystemInstruction(params),
+        buildLearningInsightsJsonInstruction(),
+      ].join('\n\n');
+      const parsed = await this.tryRuntimePrompt<Record<string, unknown>>(
+        systemText,
+        buildLearningInsightsUserDigest(params)
+      );
+      if (parsed) {
+        return normalizeLearningInsights(parsed, params, 'ai');
+      }
+    }
+    return buildLocalLearningInsights(params);
   }
 }
