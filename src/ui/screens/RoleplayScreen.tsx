@@ -22,6 +22,7 @@ import {
 import { buildAdaptiveContext } from '../../core/conversation/adaptiveContext';
 import { buildSessionSummary } from '../../core/conversation/sessionSummary';
 import { createPhraseFromExtracted } from '../../core/phrasebook/phrasebook';
+import { FILLER_CHIPS, formatReactionSeconds } from '../../core/spontaneity/metrics';
 import type { GrammarFeedback, Scenario, TurnInput } from '../../core/types';
 import type { RecordedAudio } from '../../ports/AudioRecorder';
 import { useApp } from '../context/appContextStore';
@@ -80,6 +81,10 @@ export function RoleplayScreen({
   const [missionExpanded, setMissionExpanded] = useState(false);
   const [handsFreeEnabled, setHandsFreeEnabled] = useState(false);
   const [handsFreeStatus, setHandsFreeStatus] = useState<string | null>(null);
+  const [spontaneityMode, setSpontaneityMode] = useState(false);
+  const [hintDelaySec, setHintDelaySec] = useState(0);
+  const [hintDelaySkipped, setHintDelaySkipped] = useState(false);
+  const [reactionLatencies, setReactionLatencies] = useState<number[]>([]);
 
   const timelineRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef<ConversationState>(state);
@@ -90,6 +95,16 @@ export function RoleplayScreen({
   const handsFreeProcessingRef = useRef(false);
   const vadStateRef = useRef<VadState | null>(null);
   const startHandsFreeRef = useRef<() => void>(() => {});
+  const turnReadyAtRef = useRef(0);
+  const reactionLatenciesRef = useRef<number[]>([]);
+
+  const recordReactionLatency = useCallback(() => {
+    if (turnReadyAtRef.current <= 0 || stateRef.current.phase === 'coach') return;
+    const elapsed = Math.max(150, Math.min(60000, Date.now() - turnReadyAtRef.current));
+    turnReadyAtRef.current = 0;
+    reactionLatenciesRef.current = [...reactionLatenciesRef.current, elapsed];
+    setReactionLatencies(reactionLatenciesRef.current);
+  }, []);
 
   useEffect(() => {
     stateRef.current = state;
@@ -98,6 +113,14 @@ export function RoleplayScreen({
   useEffect(() => {
     handsFreeEnabledRef.current = handsFreeEnabled;
   }, [handsFreeEnabled]);
+
+  useEffect(() => {
+    if (!spontaneityMode || hintDelaySec <= 0 || hintDelaySkipped) return;
+    const id = window.setInterval(() => {
+      setHintDelaySec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [spontaneityMode, hintDelaySec, hintDelaySkipped]);
 
   const showToast = useCallback((text: string) => {
     setToastText(text);
@@ -136,7 +159,12 @@ export function RoleplayScreen({
     if (settings.autoPlayAiVoice) {
       void player.speakText(scenario.openingMessageEn, 'en-US', {
         rate: settings.speechRate,
+        onEnd: () => {
+          turnReadyAtRef.current = Date.now();
+        },
       });
+    } else {
+      turnReadyAtRef.current = Date.now();
     }
     return () => {
       clearHandsFreeTimer();
@@ -233,6 +261,11 @@ export function RoleplayScreen({
         stateRef.current = nextState;
         setState(nextState);
 
+        if (response.mode !== 'coach' && !nextState.pendingTurn) {
+          setHintDelaySkipped(false);
+          setHintDelaySec(3);
+        }
+
         if (settings.autoPlayAiVoice && !nextState.pendingTurn) {
           const speakLang = response.mode === 'coach' ? 'ja-JP' : 'en-US';
           if (handsFreeEnabledRef.current) {
@@ -240,7 +273,14 @@ export function RoleplayScreen({
           }
           await player.speakText(response.aiMessage, speakLang, {
             rate: response.mode === 'coach' ? 1.0 : settings.speechRate,
+            onEnd: () => {
+              if (response.mode !== 'coach') {
+                turnReadyAtRef.current = Date.now();
+              }
+            },
           });
+        } else if (response.mode !== 'coach' && !nextState.pendingTurn) {
+          turnReadyAtRef.current = Date.now();
         }
 
         if (
@@ -414,9 +454,10 @@ export function RoleplayScreen({
 
   const handleTextSubmit = useCallback(
     async (text: string) => {
+      recordReactionLatency();
       await processTurn({ type: 'text', text });
     },
-    [processTurn]
+    [processTurn, recordReactionLatency]
   );
 
   const handleSaveFeedbackPhrase = useCallback(
@@ -503,11 +544,18 @@ export function RoleplayScreen({
     const nextState = commitPendingTurn(current);
     stateRef.current = nextState;
     setState(nextState);
+    setHintDelaySkipped(false);
+    setHintDelaySec(3);
     if (settings.autoPlayAiVoice) {
       player.unlock?.();
       void player.speakText(pending.assistantMessage.text, 'en-US', {
         rate: settings.speechRate,
+        onEnd: () => {
+          turnReadyAtRef.current = Date.now();
+        },
       });
+    } else {
+      turnReadyAtRef.current = Date.now();
     }
   }, [player, settings.autoPlayAiVoice, settings.speechRate]);
 
@@ -522,12 +570,21 @@ export function RoleplayScreen({
     setState(reset);
     setSessionSaved(false);
     setSubtitleOverrides({});
+    reactionLatenciesRef.current = [];
+    setReactionLatencies([]);
+    setHintDelaySkipped(false);
+    setHintDelaySec(3);
     showToast('最初からやり直します');
     if (settings.autoPlayAiVoice) {
       player.unlock?.();
       void player.speakText(scenario.openingMessageEn, 'en-US', {
         rate: settings.speechRate,
+        onEnd: () => {
+          turnReadyAtRef.current = Date.now();
+        },
       });
+    } else {
+      turnReadyAtRef.current = Date.now();
     }
   }, [player, scenario, settings.autoPlayAiVoice, settings.speechRate, showToast, stopActiveAudioAndRecording, stopHandsFree]);
 
@@ -557,7 +614,12 @@ export function RoleplayScreen({
     nextMissionIndex >= 0 ? state.missions[nextMissionIndex] : '';
   const sessionSummary =
     state.phase === 'completed'
-      ? buildSessionSummary(state.messages, scenario, state.completedMissionIndices)
+      ? buildSessionSummary(
+          state.messages,
+          scenario,
+          state.completedMissionIndices,
+          reactionLatencies
+        )
       : null;
 
   return (
@@ -642,6 +704,28 @@ export function RoleplayScreen({
         >
           <RepeatIcon size={13} />
           {state.repeatPracticeMode ? '反復練習 ON' : '反復練習 OFF'}
+        </button>
+
+        <button
+          id="toggle-spontaneity-mode-btn"
+          type="button"
+          className={`repeat-toggle-pill ${spontaneityMode ? 'repeat-toggle-pill--active' : ''}`}
+          onClick={() => {
+            setSpontaneityMode((prev) => {
+              const next = !prev;
+              if (next) {
+                setHintDelaySkipped(false);
+                setHintDelaySec(3);
+              } else {
+                setHintDelaySec(0);
+              }
+              return next;
+            });
+          }}
+          disabled={state.isProcessing || state.phase === 'completed'}
+          aria-pressed={spontaneityMode}
+        >
+          {spontaneityMode ? '瞬発 ON' : '瞬発 OFF'}
         </button>
 
         {hasUserTurn && !state.pendingTurn ? (
@@ -917,13 +1001,39 @@ export function RoleplayScreen({
       </div>
 
       <footer className="roleplay-dock">
-        {!isCoach && (
-          <HintChipsBar
-            hints={state.suggestedResponses}
-            speechRate={settings.speechRate}
-            onPlayHint={(english, rate) => handleSpeak(english, 'en-US', rate)}
-          />
+        {!isCoach && spontaneityMode && (
+          <div id="filler-chips-bar" className="filler-strip" aria-label="1秒つなぎ言葉">
+            {FILLER_CHIPS.map((chip) => (
+              <button
+                key={chip.english}
+                type="button"
+                className="filler-chip"
+                onClick={() => handleSpeak(chip.english, 'en-US', settings.speechRate)}
+                title={chip.japanese}
+              >
+                {chip.english}
+              </button>
+            ))}
+          </div>
         )}
+
+        {!isCoach &&
+          (spontaneityMode && hintDelaySec > 0 && !hintDelaySkipped ? (
+            <button
+              id="spontaneity-hint-delay-btn"
+              type="button"
+              className="hint-delay-pill"
+              onClick={() => setHintDelaySkipped(true)}
+            >
+              3秒自力チャレンジ中（あと{hintDelaySec}秒・タップでヒント）
+            </button>
+          ) : (
+            <HintChipsBar
+              hints={state.suggestedResponses}
+              speechRate={settings.speechRate}
+              onPlayHint={(english, rate) => handleSpeak(english, 'en-US', rate)}
+            />
+          ))}
 
         <PushToTalkButton
           recorder={recorder}
@@ -938,6 +1048,7 @@ export function RoleplayScreen({
               : '英語で返信、または言いたい日本語を入力...'
           }
           onBeforeRecord={() => {
+            recordReactionLatency();
             player.unlock?.();
             player.stop();
           }}
@@ -983,6 +1094,18 @@ export function RoleplayScreen({
                 <span>保存フレーズ</span>
               </div>
             </div>
+
+            {sessionSummary.avgReactionMs !== null && (
+              <div className="summary-section" aria-label="反応スピード">
+                <p className="summary-section__title">反応スピード</p>
+                <p style={{ fontSize: 12.5, color: 'var(--ink-primary)', lineHeight: 1.45 }}>
+                  <strong>平均 {formatReactionSeconds(sessionSummary.avgReactionMs)}</strong>
+                  {sessionSummary.reactionSummaryJa
+                    ? ` · ${sessionSummary.reactionSummaryJa}`
+                    : ''}
+                </p>
+              </div>
+            )}
 
             {sessionSummary.bestRephrases.length > 0 && (
               <div className="summary-section" aria-label="今日の言い換えベスト3">

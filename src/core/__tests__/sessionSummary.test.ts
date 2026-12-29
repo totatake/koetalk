@@ -81,7 +81,7 @@ describe('Roleplay missions and 3-point session summary (Phase 5-3)', () => {
       },
     ];
 
-    const summary = buildSessionSummary(messages, scenario, [0, 1]);
+    const summary = buildSessionSummary(messages, scenario, [0, 1], [1800, 2600]);
     expect(summary.missionDoneCount).toBe(2);
     expect(summary.greatTurnCount).toBe(1);
     expect(summary.bestRephrases).toHaveLength(1);
@@ -89,6 +89,8 @@ describe('Roleplay missions and 3-point session summary (Phase 5-3)', () => {
     expect(summary.avgPronunciationScore).toBe(78);
     expect(summary.pronunciationSummaryJa).toContain('平均 78 点');
     expect(summary.pronunciationSummaryJa).toContain('latte');
+    expect(summary.avgReactionMs).toBe(2200);
+    expect(summary.reactionSummaryJa).toContain('反応が速く');
   });
 
   it('handles empty sessions gracefully', () => {
@@ -97,5 +99,7 @@ describe('Roleplay missions and 3-point session summary (Phase 5-3)', () => {
     expect(summary.bestRephrases).toEqual([]);
     expect(summary.avgPronunciationScore).toBeNull();
     expect(summary.pronunciationSummaryJa).toBeNull();
+    expect(summary.avgReactionMs).toBeNull();
+    expect(summary.reactionSummaryJa).toBeNull();
   });
 });

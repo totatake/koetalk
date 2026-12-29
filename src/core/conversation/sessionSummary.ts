@@ -1,3 +1,4 @@
+import { computeReactionStats } from '../spontaneity/metrics';
 import type { ChatMessage, Scenario } from '../types';
 
 export type BestRephraseItem = {
@@ -15,6 +16,8 @@ export type SessionSummary = {
   avgPronunciationScore: number | null;
   greatTurnCount: number;
   pronunciationSummaryJa: string | null;
+  avgReactionMs: number | null;
+  reactionSummaryJa: string | null;
 };
 
 const BUILTIN_SCENARIO_MISSIONS: Record<string, string[]> = {
@@ -75,7 +78,8 @@ export function normalizeCompletedMissionIndices(
 export function buildSessionSummary(
   messages: ChatMessage[],
   scenario: Scenario,
-  completedMissionIndices: number[]
+  completedMissionIndices: number[],
+  reactionLatenciesMs: number[] = []
 ): SessionSummary {
   const missions = getScenarioMissions(scenario);
   const validCompleted = normalizeCompletedMissionIndices(completedMissionIndices, missions.length);
@@ -157,6 +161,8 @@ export function buildSessionSummary(
     }
   }
 
+  const reactionStats = computeReactionStats(reactionLatenciesMs);
+
   return {
     missions,
     completedMissionIndices: validCompleted,
@@ -165,5 +171,7 @@ export function buildSessionSummary(
     avgPronunciationScore,
     greatTurnCount,
     pronunciationSummaryJa,
+    avgReactionMs: reactionStats.avgMs,
+    reactionSummaryJa: reactionStats.summaryJa,
   };
 }
