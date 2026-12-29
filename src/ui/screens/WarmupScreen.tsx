@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildPatternDrillForScenario } from '../../core/scenarios/patternDrill';
 import type { PronunciationEvalResponse, Scenario } from '../../core/types';
 import type { RecordedAudio } from '../../ports/AudioRecorder';
@@ -6,6 +6,8 @@ import { useApp } from '../context/appContextStore';
 import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, VolumeIcon } from '../components/Icons';
 import { PronunciationCard } from '../components/PronunciationCard';
 import { PushToTalkButton } from '../components/PushToTalkButton';
+
+const PATTERN_SPRINT_MS = 30000;
 
 type WarmupScreenProps = {
   scenario: Scenario;
@@ -36,6 +38,11 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
   const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
   const [recError, setRecError] = useState<string | null>(null);
   const [audioBusy, setAudioBusy] = useState<'normal' | 'slow' | null>(null);
+  const [hidePatternEnglish, setHidePatternEnglish] = useState(false);
+  const [patternRevealed, setPatternRevealed] = useState(false);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const [timerRemainingMs, setTimerRemainingMs] = useState(PATTERN_SPRINT_MS);
+  const [timerFinishedElapsedMs, setTimerFinishedElapsedMs] = useState<number | null>(null);
   const speakSeqRef = useRef(0);
 
   const patternDrill = useMemo(() => buildPatternDrillForScenario(scenario), [scenario]);
@@ -53,6 +60,20 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
   const isLast = activeIndex === totalCount - 1;
   const hasPracticed = practicedIds.includes(activeId);
   const progressPct = ((activeIndex + 1) / totalCount) * 100;
+
+  useEffect(() => {
+    if (!timerRunning || !isPatternMode) return;
+    const id = window.setInterval(() => {
+      setTimerRemainingMs((prev) => {
+        if (prev <= 100) {
+          setTimerRunning(false);
+          return 0;
+        }
+        return prev - 100;
+      });
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [timerRunning, isPatternMode]);
 
   const clearAudioBusy = () => {
     speakSeqRef.current += 1;
@@ -86,11 +107,17 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
     setRecError(null);
     setEvalResult(null);
     setLastAudio(null);
+    setPatternRevealed(false);
   };
 
   const handleModeSwitch = (nextMode: 'phrases' | 'pattern') => {
     if (nextMode === mode) return;
     resetCurrentFeedback();
+    if (nextMode !== 'pattern') {
+      setTimerRunning(false);
+      setTimerRemainingMs(PATTERN_SPRINT_MS);
+      setTimerFinishedElapsedMs(null);
+    }
     setMode(nextMode);
   };
 
@@ -126,6 +153,11 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
   };
 
   const handleNext = () => {
+    const finishingPatternSprint = isPatternMode && isLast && (timerRunning || timerRemainingMs < PATTERN_SPRINT_MS);
+    if (finishingPatternSprint && timerFinishedElapsedMs === null) {
+      setTimerFinishedElapsedMs(PATTERN_SPRINT_MS - timerRemainingMs);
+      setTimerRunning(false);
+    }
     resetCurrentFeedback();
 
     if (isLast) {
@@ -136,6 +168,28 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
       setIndex((i) => i + 1);
     }
   };
+
+  const handleTogglePatternTimer = () => {
+    if (timerRunning) {
+      setTimerRunning(false);
+      return;
+    }
+    if (timerRemainingMs <= 0) {
+      setTimerRemainingMs(PATTERN_SPRINT_MS);
+      setTimerFinishedElapsedMs(null);
+    }
+    setTimerRunning(true);
+  };
+
+  const handleResetPatternTimer = () => {
+    setTimerRunning(false);
+    setTimerRemainingMs(PATTERN_SPRINT_MS);
+    setTimerFinishedElapsedMs(null);
+  };
+
+  const showPatternVeil =
+    isPatternMode && hidePatternEnglish && !patternRevealed && !evalResult;
+  const sprintProgressPct = (timerRemainingMs / PATTERN_SPRINT_MS) * 100;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -224,6 +278,67 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
                   />
                 ))}
               </div>
+
+              <div className="pattern-sprint-bar">
+                <div className="pattern-sprint-bar__actions">
+                  <button
+                    id="pattern-hide-english-toggle"
+                    type="button"
+                    className={`pattern-sprint-btn ${hidePatternEnglish ? 'pattern-sprint-btn--active' : ''}`}
+                    aria-pressed={hidePatternEnglish}
+                    onClick={() => {
+                      setHidePatternEnglish((prev) => !prev);
+                      setPatternRevealed(false);
+                    }}
+                  >
+                    {hidePatternEnglish ? '英文隠し ON' : '英文を隠して即答'}
+                  </button>
+                  <button
+                    id="pattern-timer-toggle"
+                    type="button"
+                    className={`pattern-sprint-btn ${timerRunning ? 'pattern-sprint-btn--running' : ''}`}
+                    onClick={handleTogglePatternTimer}
+                  >
+                    {timerRunning
+                      ? '一時停止'
+                      : timerRemainingMs <= 0
+                        ? 'もう1回30秒'
+                        : timerRemainingMs < PATTERN_SPRINT_MS
+                          ? '再開'
+                          : '30秒スタート'}
+                  </button>
+                  {timerRemainingMs < PATTERN_SPRINT_MS && (
+                    <button
+                      type="button"
+                      className="btn-text"
+                      style={{ fontSize: 11, padding: '2px 5px' }}
+                      onClick={handleResetPatternTimer}
+                    >
+                      リセット
+                    </button>
+                  )}
+                </div>
+
+                <div className="pattern-sprint-bar__status">
+                  <span>
+                    {timerFinishedElapsedMs !== null
+                      ? `5問完了！${(timerFinishedElapsedMs / 1000).toFixed(1)}秒`
+                      : timerRemainingMs <= 0
+                        ? '30秒経過・続けてOK'
+                        : `残り ${(timerRemainingMs / 1000).toFixed(1)}秒`}
+                  </span>
+                </div>
+                <div className="pattern-sprint-progress" aria-hidden="true">
+                  <div
+                    className="pattern-sprint-progress__fill"
+                    style={{
+                      width: `${sprintProgressPct}%`,
+                      background:
+                        timerRemainingMs <= 5000 ? 'var(--accent-coral)' : 'var(--coach-ink)',
+                    }}
+                  />
+                </div>
+              </div>
             </div>
           )}
 
@@ -232,11 +347,43 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
               ? `PATTERN ${patternIndex + 1} / ${patternDrill.items.length} · 「${currentSlot.slotJa}」`
               : `WARMUP ${index + 1} / ${phrases.length}`}
           </p>
-          <p className="warmup-card__en">
-            {isPatternMode
-              ? renderHighlightedSentence(currentSlot.fullEnglish, currentSlot.highlightWord)
-              : currentPhrase.english}
-          </p>
+
+          {showPatternVeil ? (
+            <div className="pattern-veil-box">
+              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                日本語と型を見て声に出してみよう
+              </p>
+              <button
+                id="pattern-reveal-btn"
+                type="button"
+                className="btn-secondary"
+                style={{ minHeight: 34, fontSize: 12.5, padding: '4px 12px' }}
+                onClick={() => setPatternRevealed(true)}
+              >
+                答えを見る
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <p className="warmup-card__en" style={{ margin: 0 }}>
+                {isPatternMode
+                  ? renderHighlightedSentence(currentSlot.fullEnglish, currentSlot.highlightWord)
+                  : currentPhrase.english}
+              </p>
+              {isPatternMode && hidePatternEnglish && !evalResult && (
+                <button
+                  id="pattern-reveal-btn"
+                  type="button"
+                  className="btn-text"
+                  style={{ fontSize: 11.5, padding: '2px 8px' }}
+                  onClick={() => setPatternRevealed(false)}
+                >
+                  もう一度隠す
+                </button>
+              )}
+            </div>
+          )}
+
           <p className="warmup-card__ja">{activeJapanese}</p>
 
           <div className="warmup-audio-row">

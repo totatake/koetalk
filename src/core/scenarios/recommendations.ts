@@ -1,5 +1,5 @@
-import { PRONUNCIATION_DRILL_PREFIX } from '../analytics/analytics';
 import { DAY_MS } from '../phrasebook/fsrs';
+import { isSpecialDrillScenarioId } from '../spontaneity/metrics';
 import type {
   DifficultyLevel,
   PhraseItem,
@@ -55,7 +55,7 @@ export function buildScenarioRecommendations(params: {
   if (scenarios.length === 0 || limit <= 0) return [];
 
   const regularSessions = [...sessions]
-    .filter((s) => !s.scenarioId.startsWith(PRONUNCIATION_DRILL_PREFIX))
+    .filter((s) => !isSpecialDrillScenarioId(s.scenarioId))
     .sort((a, b) => a.endedAt - b.endedAt);
 
   const metricsMap = new Map<string, ScenarioMetrics>();

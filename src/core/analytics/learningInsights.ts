@@ -1,4 +1,5 @@
-import { PRONUNCIATION_DRILL_PREFIX, type PronunciationHotspot } from './analytics';
+import type { PronunciationHotspot } from './analytics';
+import { isSpecialDrillScenarioId } from '../spontaneity/metrics';
 import type {
   DifficultyLevel,
   PhraseItem,
@@ -57,7 +58,7 @@ export function selectSessionsForInsights(
 ): SessionRecord[] {
   if (limit <= 0) return [];
   const regular = sessions.filter(
-    (s) => !s.scenarioId.startsWith(PRONUNCIATION_DRILL_PREFIX) && s.messages.length > 0
+    (s) => !isSpecialDrillScenarioId(s.scenarioId) && s.messages.length > 0
   );
   const freetalk = regular
     .filter((s) => s.category === 'freetalk')

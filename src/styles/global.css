@@ -3492,6 +3492,101 @@ p {
   border-radius: 6px;
 }
 
+/* Phase 7-1: Pattern Sprint Hide/Timer & Reaction Pills */
+.pattern-sprint-bar {
+  width: 100%;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--coach-border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pattern-sprint-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.pattern-sprint-btn {
+  appearance: none;
+  border: 1px solid var(--coach-border);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.pattern-sprint-btn--active {
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+  border-color: var(--coach-ink);
+}
+
+.pattern-sprint-btn--running {
+  background: rgba(217, 95, 67, 0.12);
+  color: var(--accent-coral);
+  border-color: var(--accent-coral);
+}
+
+.pattern-sprint-bar__status {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  text-align: center;
+}
+
+.pattern-sprint-progress {
+  width: 100%;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.08);
+  overflow: hidden;
+}
+
+.pattern-sprint-progress__fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 0.1s linear;
+}
+
+.pattern-veil-box {
+  width: 100%;
+  padding: 14px 12px;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--line-strong);
+  background: var(--bg-canvas);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.reaction-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: #f5efe6;
+  color: #7c582b;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.reaction-pill--fast {
+  background: var(--coach-bg);
+  color: var(--coach-ink);
+}
+
 
 
 

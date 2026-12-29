@@ -1,5 +1,11 @@
 import { calculateRetrievability, DAY_MS, ensureFsrsCard } from '../phrasebook/fsrs';
+import {
+  isSpecialDrillScenarioId,
+  PRONUNCIATION_DRILL_PREFIX,
+} from '../spontaneity/metrics';
 import type { PhraseItem, SessionRecord } from '../types';
+
+export { PRONUNCIATION_DRILL_PREFIX };
 
 export type HeatmapDay = {
   dateKey: string;
@@ -22,8 +28,6 @@ export type MemoryBreakdown = {
   longTerm: number;
   avgRetentionPct: number;
 };
-
-export const PRONUNCIATION_DRILL_PREFIX = 'pronunciation-drill:';
 
 export type PronunciationHotspot = {
   label: string;
@@ -246,6 +250,9 @@ export function computeStudyAnalytics(
           latestDrillByLabel.set(label, { endedAt: session.endedAt, avgScore });
         }
       }
+      continue;
+    }
+    if (isSpecialDrillScenarioId(session.scenarioId)) {
       continue;
     }
 

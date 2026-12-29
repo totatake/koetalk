@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   calculateRetrievability,
   previewFsrsIntervals,
@@ -6,6 +6,10 @@ import {
 } from '../../core/phrasebook/fsrs';
 import { selectQuickReviewQueue } from '../../core/phrasebook/phrasebook';
 import { compareSpokenWords } from '../../core/pronunciation/wordMatch';
+import {
+  computeReactionStats,
+  formatReactionSeconds,
+} from '../../core/spontaneity/metrics';
 import type { PhraseItem, ReviewEvalResponse, ReviewRating, TurnInput } from '../../core/types';
 import { useApp } from '../context/appContextStore';
 import { CheckIcon, ChevronLeftIcon, SparklesIcon, VolumeIcon } from '../components/Icons';
@@ -45,12 +49,33 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
   const [evalResult, setEvalResult] = useState<ReviewEvalResponse | null>(null);
   const [lastAudio, setLastAudio] = useState<{ base64: string; mimeType: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [currentReactionMs, setCurrentReactionMs] = useState<number | null>(null);
+  const promptShownAtRef = useRef(0);
   const [results, setResults] = useState<
-    Array<{ phrase: PhraseItem; rating: ReviewRating; nextLabel: string }>
+    Array<{
+      phrase: PhraseItem;
+      rating: ReviewRating;
+      nextLabel: string;
+      reactionMs: number | null;
+    }>
   >([]);
 
   const isComplete = currentIndex >= queue.length;
   const currentPhrase = queue[currentIndex];
+
+  useEffect(() => {
+    if (!isComplete) {
+      promptShownAtRef.current = Date.now();
+    }
+  }, [currentIndex, isComplete]);
+
+  const stampReaction = (): number | null => {
+    if (promptShownAtRef.current <= 0) return null;
+    const elapsed = Math.max(100, Math.min(60000, Date.now() - promptShownAtRef.current));
+    setCurrentReactionMs(elapsed);
+    promptShownAtRef.current = 0;
+    return elapsed;
+  };
 
   const speak = (text: string, rate = settings.speechRate) => {
     player.unlock?.();
@@ -59,6 +84,9 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
 
   const handleEvaluate = async (input: TurnInput) => {
     if (!currentPhrase || evaluating) return;
+    if (currentReactionMs === null && input.type === 'text') {
+      stampReaction();
+    }
     setError(null);
     setEvaluating(true);
     setLastAudio(
@@ -83,6 +111,8 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
     setEvalResult(null);
     setLastAudio(null);
     setError(null);
+    setCurrentReactionMs(null);
+    promptShownAtRef.current = Date.now();
   };
 
   const handleRateAndNext = async (rating: ReviewRating) => {
@@ -92,12 +122,18 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
     await recordPhraseReview(currentPhrase.id, rating);
     setResults((prev) => [
       ...prev,
-      { phrase: currentPhrase, rating, nextLabel: intervals[rating] },
+      {
+        phrase: currentPhrase,
+        rating,
+        nextLabel: intervals[rating],
+        reactionMs: currentReactionMs,
+      },
     ]);
     setEvalResult(null);
     setLastAudio(null);
     setRevealed(false);
     setError(null);
+    setCurrentReactionMs(null);
     setCurrentIndex((i) => i + 1);
   };
 
@@ -132,6 +168,11 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
 
   if (isComplete) {
     const passedCount = results.filter((r) => r.rating >= 2).length;
+    const reactionStats = computeReactionStats(
+      results
+        .map((r) => r.reactionMs)
+        .filter((ms): ms is number => typeof ms === 'number')
+    );
     return (
       <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
         <header className="top-bar">
@@ -153,6 +194,16 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
             <p style={{ fontSize: 13.5, color: 'var(--ink-secondary)' }}>
               忘却曲線をもとに、それぞれの次回復習タイミングを自動計算しました。
             </p>
+            {reactionStats.avgMs !== null && (
+              <p
+                id="review-complete-reaction-avg"
+                className={`reaction-pill ${reactionStats.avgMs <= 3000 ? 'reaction-pill--fast' : ''}`}
+                style={{ alignSelf: 'center' }}
+              >
+                平均反応 {formatReactionSeconds(reactionStats.avgMs)}（3秒以内{' '}
+                {reactionStats.within3sCount}/{reactionStats.count}問）
+              </p>
+            )}
 
             <div className="stack-sm" style={{ textAlign: 'left', marginTop: 6 }}>
               {results.map((entry, idx) => {
@@ -319,19 +370,31 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
               <div className="transcript-box">
                 <div className="transcript-box__header">
                   <span>{lastAudio ? '認識された音声' : '入力した回答'}</span>
-                  {lastAudio && (
-                    <button
-                      type="button"
-                      className="msg-audio-btn"
-                      onClick={() => {
-                        player.unlock?.();
-                        void player.play(lastAudio);
-                      }}
-                    >
-                      <VolumeIcon size={12} />
-                      自分の声を聞く
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {currentReactionMs !== null && (
+                      <span
+                        id="review-reaction-pill"
+                        className={`reaction-pill ${currentReactionMs <= 3000 ? 'reaction-pill--fast' : ''}`}
+                      >
+                        {currentReactionMs <= 3000
+                          ? `⚡ ${formatReactionSeconds(currentReactionMs)}（3秒以内！）`
+                          : `反応 ${formatReactionSeconds(currentReactionMs)}`}
+                      </span>
+                    )}
+                    {lastAudio && (
+                      <button
+                        type="button"
+                        className="msg-audio-btn"
+                        onClick={() => {
+                          player.unlock?.();
+                          void player.play(lastAudio);
+                        }}
+                      >
+                        <VolumeIcon size={12} />
+                        自分の声を聞く
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p className="transcript-box__text">
                   {evalResult.userTranscript || '（うまく聞き取れませんでした）'}
@@ -450,6 +513,9 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
               disabled={evaluating}
               textPlaceholder="英語で回答を入力して判定..."
               onBeforeRecord={() => {
+                if (currentReactionMs === null) {
+                  stampReaction();
+                }
                 player.unlock?.();
                 player.stop();
               }}
