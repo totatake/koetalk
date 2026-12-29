@@ -1,5 +1,5 @@
-import { selectQuickReviewQueue } from '../phrasebook/phrasebook';
-import type { PhraseItem } from '../types';
+import { getPhraseReviewKind, selectQuickReviewQueue } from '../phrasebook/phrasebook';
+import type { PhraseItem, PhraseReviewKind } from '../types';
 
 export type RelayCard = {
   id: string;
@@ -7,6 +7,8 @@ export type RelayCard = {
   japanese: string;
   simpleAlternative?: string;
   nuanceNote: string;
+  reviewKind?: PhraseReviewKind;
+  promptEn?: string;
 };
 
 export const STARTER_RELAY_PHRASES: RelayCard[] = [
@@ -73,5 +75,7 @@ export function selectRelayQueue(
     japanese: p.japanese,
     simpleAlternative: p.simpleAlternative,
     nuanceNote: p.nuanceNote,
+    reviewKind: getPhraseReviewKind(p),
+    promptEn: p.promptEn,
   }));
 }

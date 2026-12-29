@@ -71,11 +71,15 @@ export type PronunciationEvalResponse = {
   pronunciationFeedback: PronunciationFeedback;
 };
 
+export type PhraseReviewKind = 'translate' | 'reaction';
+
 export type ExtractedPhrase = {
   english: string;
   japanese: string;
   simpleAlternative?: string;
   nuanceNote: string;
+  reviewKind?: PhraseReviewKind;
+  promptEn?: string;
 };
 
 export type ConversationMode = 'roleplay' | 'coach';
@@ -148,6 +152,8 @@ export type PhraseItem = {
   scenarioId: string;
   scenarioTitleJa: string;
   source: 'coach' | 'feedback' | 'manual';
+  reviewKind?: PhraseReviewKind;
+  promptEn?: string;
   createdAt: number;
   lastReviewedAt: number | null;
   nextReviewAt: number;

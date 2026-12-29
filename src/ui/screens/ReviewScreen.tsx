@@ -4,12 +4,16 @@ import {
   previewFsrsIntervals,
   suggestRatingFromReviewEval,
 } from '../../core/phrasebook/fsrs';
-import { selectQuickReviewQueue } from '../../core/phrasebook/phrasebook';
+import {
+  isReactionPhrase,
+  selectQuickReviewQueue,
+} from '../../core/phrasebook/phrasebook';
 import { compareSpokenWords } from '../../core/pronunciation/wordMatch';
 import {
   computeReactionStats,
   formatReactionSeconds,
 } from '../../core/spontaneity/metrics';
+import { findQuickReactionPromptByJa } from '../../core/spontaneity/quickReaction';
 import type { PhraseItem, ReviewEvalResponse, ReviewRating, TurnInput } from '../../core/types';
 import { useApp } from '../context/appContextStore';
 import {
@@ -244,7 +248,9 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                       </span>
                     </div>
                     <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                      {entry.phrase.japanese}
+                      {isReactionPhrase(entry.phrase)
+                        ? `相手: ${entry.phrase.japanese}`
+                        : entry.phrase.japanese}
                     </p>
                   </div>
                 );
@@ -275,6 +281,10 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
   const retrievabilityPct = Math.round(calculateRetrievability(currentPhrase, mountNow) * 100);
   const isNewCard = currentPhrase.reviewCount === 0 && !currentPhrase.lastReviewedAt;
   const suggestedRating = evalResult ? suggestRatingFromReviewEval(evalResult) : null;
+  const isReaction = isReactionPhrase(currentPhrase);
+  const reactionPromptEn = isReaction
+    ? currentPhrase.promptEn || findQuickReactionPromptByJa(currentPhrase.japanese)?.promptEn
+    : undefined;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -314,6 +324,14 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
         <section className="review-card">
           <div className="row-between">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span
+                id="review-kind-badge"
+                className={`review-kind-badge ${
+                  isReaction ? 'review-kind-badge--reaction' : 'review-kind-badge--translate'
+                }`}
+              >
+                {isReaction ? 'リアクション返答' : '英訳'}
+              </span>
               <span className="level-badge">{currentPhrase.scenarioTitleJa}</span>
               <span className="retention-pill">
                 {isNewCard ? '新規フレーズ' : `記憶保持率 ${retrievabilityPct}%`}
@@ -329,18 +347,48 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
             </span>
           </div>
 
-          <p style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent-coral)' }}>
-            これを英語で言ってみよう
+          <p
+            id="review-prompt-instruction"
+            style={{
+              fontSize: 12.5,
+              fontWeight: 700,
+              color: isReaction ? 'var(--coach-ink)' : 'var(--accent-coral)',
+            }}
+          >
+            {isReaction ? '相手の発言に英語で返答しよう' : 'この日本語を英語で言ってみよう'}
           </p>
-          <p style={{ fontSize: 21, fontWeight: 700, lineHeight: 1.4 }}>
-            {currentPhrase.japanese}
-          </p>
+
+          {isReaction ? (
+            <div className="review-reaction-box">
+              <div className="review-reaction-box__head">
+                <span className="review-reaction-box__label">相手の発言</span>
+                {reactionPromptEn && (
+                  <button
+                    type="button"
+                    className="msg-audio-btn"
+                    onClick={() => speak(reactionPromptEn, settings.speechRate)}
+                  >
+                    <VolumeIcon size={12} />
+                    英語で聞く
+                  </button>
+                )}
+              </div>
+              <p className="review-reaction-box__ja">「{currentPhrase.japanese}」</p>
+              {reactionPromptEn && (
+                <p className="review-reaction-box__en">{reactionPromptEn}</p>
+              )}
+            </div>
+          ) : (
+            <p style={{ fontSize: 21, fontWeight: 700, lineHeight: 1.4 }}>
+              {currentPhrase.japanese}
+            </p>
+          )}
 
           {revealed && (
             <div className="review-answer-box">
               <div className="row-between">
                 <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coach-ink)' }}>
-                  お手本表現
+                  {isReaction ? '返答のお手本' : 'お手本表現'}
                 </span>
                 <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   <button
@@ -363,14 +411,26 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                     type="button"
                     className="msg-audio-btn msg-tutor-btn"
                     onClick={() =>
-                      openSentenceTutor({
-                        english: currentPhrase.english,
-                        japanese: currentPhrase.japanese,
-                        tipJa: currentPhrase.nuanceNote,
-                        scenarioId: currentPhrase.scenarioId,
-                        scenarioTitleJa: currentPhrase.scenarioTitleJa,
-                        contextJa: '3分復習・お手本表現',
-                      })
+                      openSentenceTutor(
+                        isReaction
+                          ? {
+                              english: currentPhrase.english,
+                              tipJa: currentPhrase.nuanceNote,
+                              scenarioId: currentPhrase.scenarioId,
+                              scenarioTitleJa: currentPhrase.scenarioTitleJa,
+                              contextJa: `3分復習・リアクション返答（相手: ${
+                                reactionPromptEn ? `${reactionPromptEn} / ` : ''
+                              }${currentPhrase.japanese}）`,
+                            }
+                          : {
+                              english: currentPhrase.english,
+                              japanese: currentPhrase.japanese,
+                              tipJa: currentPhrase.nuanceNote,
+                              scenarioId: currentPhrase.scenarioId,
+                              scenarioTitleJa: currentPhrase.scenarioTitleJa,
+                              contextJa: '3分復習・お手本表現',
+                            }
+                      )
                     }
                   >
                     <HelpCircleIcon size={13} />
@@ -490,7 +550,7 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                 speak(currentPhrase.english, settings.speechRate);
               }}
             >
-              答えを見て音読する
+              {isReaction ? '返答例を見て音読する' : '答えを見て音読する'}
             </button>
           )}
 
@@ -536,7 +596,11 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
               preferSpeechRecognition={settings.aiProvider === 'local'}
               inputMode={settings.pttInputMode}
               disabled={evaluating}
-              textPlaceholder="英語で回答を入力して判定..."
+              textPlaceholder={
+                isReaction
+                  ? '相手への返答を英語で入力して判定...'
+                  : '英語で回答を入力して判定...'
+              }
               onBeforeRecord={() => {
                 if (currentReactionMs === null) {
                   stampReaction();

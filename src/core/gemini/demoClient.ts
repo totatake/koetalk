@@ -23,6 +23,7 @@ import {
   type GenerateLearningInsightsParams,
   type LearningInsightsResult,
 } from '../analytics/learningInsights';
+import { isReactionPhrase } from '../phrasebook/phrasebook';
 import {
   buildFallbackCustomScenario,
   type GenerateScenarioParams,
@@ -461,6 +462,23 @@ export class DemoConversationClient implements AiConversationClient {
     const overlapAlt = params.phrase.simpleAlternative
       ? computeTokenOverlap(text, params.phrase.simpleAlternative)
       : 0;
+
+    if (isReactionPhrase(params.phrase)) {
+      const wordCount = text.split(/\s+/).filter(Boolean).length;
+      const passed =
+        Math.max(overlapMain, overlapAlt) >= 0.25 ||
+        (!containsJapanese(text) && wordCount >= 2);
+      return {
+        passed,
+        userTranscript: text,
+        feedbackJa: passed
+          ? `自然な返答です！例えば「${params.phrase.english}」もよく使われます。`
+          : `相手の発言に対する返答として、「${params.phrase.english}」のように声に出してみましょう。`,
+        naturalExample: params.phrase.english,
+        pronunciationFeedback: null,
+      };
+    }
+
     const passed = Math.max(overlapMain, overlapAlt) >= 0.4;
 
     return {

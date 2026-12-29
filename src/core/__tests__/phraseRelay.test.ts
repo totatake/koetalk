@@ -42,4 +42,19 @@ describe('Phrasebook quick-response relay (Phase 7-3)', () => {
     expect(queue[0].id.startsWith('due-')).toBe(true);
     expect(queue[1].id.startsWith('due-')).toBe(true);
   });
+
+  it('propagates reviewKind and promptEn for reaction cards including legacy items', () => {
+    const now = 50_000;
+    const reaction: PhraseItem = {
+      ...makePhrase('qr-1', now - 2_000),
+      scenarioId: 'quick-reaction',
+      promptEn: 'Do you need a bag for that?',
+    };
+    const normal = makePhrase('n-1', now - 1_000);
+
+    const queue = selectRelayQueue([reaction, normal], now, 2);
+    expect(queue[0].reviewKind).toBe('reaction');
+    expect(queue[0].promptEn).toBe('Do you need a bag for that?');
+    expect(queue[1].reviewKind).toBe('translate');
+  });
 });

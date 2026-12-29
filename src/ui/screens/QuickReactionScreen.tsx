@@ -216,7 +216,12 @@ export function QuickReactionScreen({ onBack }: QuickReactionScreenProps) {
     await recordAttemptAndAdvance(text);
   };
 
-  const handleSaveReply = async (english: string, japanese: string, note: string) => {
+  const handleSaveReply = async (
+    english: string,
+    promptJa: string,
+    promptEn: string,
+    note: string
+  ) => {
     const dummyScenario = {
       ...SCENARIOS[0],
       id: 'quick-reaction',
@@ -226,8 +231,10 @@ export function QuickReactionScreen({ onBack }: QuickReactionScreenProps) {
       createPhraseFromExtracted(
         {
           english,
-          japanese,
+          japanese: promptJa,
           nuanceNote: note,
+          reviewKind: 'reaction',
+          promptEn,
         },
         dummyScenario,
         'feedback'
@@ -467,10 +474,9 @@ export function QuickReactionScreen({ onBack }: QuickReactionScreenProps) {
                         onClick={() =>
                           openSentenceTutor({
                             english: item.betterReply,
-                            japanese: item.promptJa,
                             tipJa: item.commentJa,
                             userUtterance: item.userResponse,
-                            contextJa: `英語3秒リアクション（相手: ${item.promptEn}）`,
+                            contextJa: `英語3秒リアクションの返答例（相手: "${item.promptEn}" / ${item.promptJa}）`,
                           })
                         }
                       >
@@ -483,7 +489,12 @@ export function QuickReactionScreen({ onBack }: QuickReactionScreenProps) {
                         style={alreadySaved ? { border: 'none', padding: '5px 10px' } : undefined}
                         disabled={alreadySaved}
                         onClick={() =>
-                          void handleSaveReply(item.betterReply, item.promptJa, item.commentJa)
+                          void handleSaveReply(
+                            item.betterReply,
+                            item.promptJa,
+                            item.promptEn,
+                            item.commentJa
+                          )
                         }
                       >
                         {alreadySaved ? (

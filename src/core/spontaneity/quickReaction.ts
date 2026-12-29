@@ -170,6 +170,16 @@ export function pickQuickReactionSet(
   return pool.slice(0, Math.min(count, pool.length));
 }
 
+export function findQuickReactionPromptByJa(
+  japanese: string
+): QuickReactionPrompt | undefined {
+  const target = japanese.trim().replace(/\s+/g, ' ');
+  if (!target) return undefined;
+  return QUICK_REACTION_PROMPTS.find(
+    (prompt) => prompt.promptJa.trim().replace(/\s+/g, ' ') === target
+  );
+}
+
 export type QuickReactionAttempt = {
   promptId: string;
   promptEn: string;

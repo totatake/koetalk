@@ -88,6 +88,22 @@ describe('Gemini / AI system prompts', () => {
     expect(withoutAlt).not.toContain('Acceptable simpler alternative');
   });
 
+  it('builds reaction reply review instruction distinctly from translation recall', () => {
+    const reactionPrompt = buildReviewSystemInstruction({
+      ...samplePhrase,
+      scenarioId: 'quick-reaction',
+      scenarioTitleJa: '英語3秒リアクション',
+      reviewKind: 'reaction',
+      promptEn: 'Would you like that for here or to go?',
+      japanese: '店内でお召し上がりですか、お持ち帰りですか？',
+      english: 'To go, please. Thanks!',
+    });
+    expect(reactionPrompt).toContain('REACTION REPLY QUIZ');
+    expect(reactionPrompt).toContain('NOT translating the prompt');
+    expect(reactionPrompt).toContain('Would you like that for here or to go?');
+    expect(reactionPrompt).toContain('To go, please. Thanks!');
+  });
+
   it('builds pronunciation instruction with hotspots and literal transcription rule', () => {
     const prompt = buildPronunciationSystemInstruction(
       'Can I get a tall iced latte, please?',

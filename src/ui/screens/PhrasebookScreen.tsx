@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { calculateRetrievability, DAY_MS } from '../../core/phrasebook/fsrs';
+import { isReactionPhrase } from '../../core/phrasebook/phrasebook';
+import { findQuickReactionPromptByJa } from '../../core/spontaneity/quickReaction';
 import { useApp } from '../context/appContextStore';
 import {
   BookOpenIcon,
@@ -147,11 +149,20 @@ export function PhrasebookScreen({ onStartReview, onStartRelay }: PhrasebookScre
             const retentionPct = Math.round(calculateRetrievability(item, now) * 100);
             const dueText = formatNextDue(item.nextReviewAt, now);
             const isDue = item.nextReviewAt <= now;
+            const isReaction = isReactionPhrase(item);
+            const reactionPromptEn = isReaction
+              ? item.promptEn || findQuickReactionPromptByJa(item.japanese)?.promptEn
+              : undefined;
 
             return (
               <article key={item.id} className="phrase-card">
                 <div className="row-between">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {isReaction && (
+                      <span className="review-kind-badge review-kind-badge--reaction">
+                        リアクション返答
+                      </span>
+                    )}
                     <span className="level-badge">{item.scenarioTitleJa}</span>
                     <span className={`retention-pill ${isDue ? 'retention-pill--due' : ''}`}>
                       {isNew ? '新規' : `保持率 ${retentionPct}%`} · {dueText}
@@ -180,12 +191,26 @@ export function PhrasebookScreen({ onStartReview, onStartRelay }: PhrasebookScre
 
                 <div className="row-between" style={{ alignItems: 'flex-start' }}>
                   <div>
-                    <p style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>
-                      {item.english}
-                    </p>
-                    <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                      {item.japanese}
-                    </p>
+                    {isReaction ? (
+                      <>
+                        <p className="phrase-reaction-prompt">
+                          相手: {item.japanese}
+                          {reactionPromptEn ? ` (${reactionPromptEn})` : ''}
+                        </p>
+                        <p style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700, marginTop: 2 }}>
+                          <span className="phrase-reply-tag">返答</span> {item.english}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p style={{ fontFamily: 'var(--font-display)', fontSize: 16, fontWeight: 700 }}>
+                          {item.english}
+                        </p>
+                        <p style={{ fontSize: 13, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                          {item.japanese}
+                        </p>
+                      </>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -217,14 +242,26 @@ export function PhrasebookScreen({ onStartReview, onStartRelay }: PhrasebookScre
                     data-phrase-tutor={item.id}
                     className="msg-audio-btn msg-tutor-btn"
                     onClick={() =>
-                      openSentenceTutor({
-                        english: item.english,
-                        japanese: item.japanese,
-                        tipJa: item.nuanceNote,
-                        scenarioId: item.scenarioId,
-                        scenarioTitleJa: item.scenarioTitleJa,
-                        contextJa: 'フレーズ帳',
-                      })
+                      openSentenceTutor(
+                        isReaction
+                          ? {
+                              english: item.english,
+                              tipJa: item.nuanceNote,
+                              scenarioId: item.scenarioId,
+                              scenarioTitleJa: item.scenarioTitleJa,
+                              contextJa: `フレーズ帳・リアクション返答（相手: ${
+                                reactionPromptEn ? `${reactionPromptEn} / ` : ''
+                              }${item.japanese}）`,
+                            }
+                          : {
+                              english: item.english,
+                              japanese: item.japanese,
+                              tipJa: item.nuanceNote,
+                              scenarioId: item.scenarioId,
+                              scenarioTitleJa: item.scenarioTitleJa,
+                              contextJa: 'フレーズ帳',
+                            }
+                      )
                     }
                   >
                     <HelpCircleIcon size={13} />

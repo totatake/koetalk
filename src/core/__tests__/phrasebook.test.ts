@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   countDuePhrases,
   createPhraseFromExtracted,
+  getPhraseReviewKind,
+  isReactionPhrase,
   recordReviewOutcome,
   selectQuickReviewQueue,
   upsertPhrase,
@@ -108,5 +110,52 @@ describe('Phrasebook & 3-minute review queue', () => {
     expect(failed.fsrs?.state).toBe('relearning');
     expect(failed.fsrs?.lapses).toBe(1);
     expect(failed.nextReviewAt).toBe(pass3.nextReviewAt + 10 * 60 * 1000);
+  });
+
+  it('distinguishes reaction-reply phrases including legacy quick-reaction items and preserves metadata on upsert', () => {
+    const legacyReaction = createPhraseFromExtracted(
+      {
+        english: 'To go, please. Thanks!',
+        japanese: '店内でお召し上がりですか、お持ち帰りですか？',
+        nuanceNote: 'legacy',
+      },
+      { ...cafe, id: 'quick-reaction', titleJa: '英語3秒リアクション' },
+      'feedback',
+      1000
+    );
+    expect(getPhraseReviewKind(legacyReaction)).toBe('reaction');
+    expect(isReactionPhrase(legacyReaction)).toBe(true);
+
+    const prefixedLegacy = { ...legacyReaction, scenarioId: 'quick-reaction:5-set' };
+    expect(isReactionPhrase(prefixedLegacy)).toBe(true);
+
+    const normal = createPhraseFromExtracted(
+      {
+        english: 'Could I get a receipt?',
+        japanese: 'レシートをいただけますか？',
+        nuanceNote: 'translate',
+      },
+      cafe,
+      'coach',
+      1000
+    );
+    expect(getPhraseReviewKind(normal)).toBe('translate');
+    expect(isReactionPhrase(normal)).toBe(false);
+
+    const updatedReaction = createPhraseFromExtracted(
+      {
+        english: 'To go, please. Thanks!',
+        japanese: '店内でお召し上がりですか、お持ち帰りですか？',
+        nuanceNote: 'updated',
+        reviewKind: 'reaction',
+        promptEn: 'Would you like that for here or to go?',
+      },
+      { ...cafe, id: 'quick-reaction', titleJa: '英語3秒リアクション' },
+      'feedback',
+      2000
+    );
+    const merged = upsertPhrase([legacyReaction], updatedReaction);
+    expect(merged.saved.reviewKind).toBe('reaction');
+    expect(merged.saved.promptEn).toBe('Would you like that for here or to go?');
   });
 });

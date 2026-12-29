@@ -1,8 +1,32 @@
-import type { ExtractedPhrase, PhraseItem, ReviewRating, Scenario } from '../types';
+import type {
+  ExtractedPhrase,
+  PhraseItem,
+  PhraseReviewKind,
+  ReviewRating,
+  Scenario,
+} from '../types';
 import { calculateRetrievability, scheduleFsrsReview } from './fsrs';
 
 function normalizePhraseKey(english: string): string {
   return english.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export function getPhraseReviewKind(
+  phrase: Pick<PhraseItem, 'reviewKind' | 'scenarioId'>
+): PhraseReviewKind {
+  if (phrase.reviewKind === 'reaction' || phrase.reviewKind === 'translate') {
+    return phrase.reviewKind;
+  }
+  return phrase.scenarioId === 'quick-reaction' ||
+    phrase.scenarioId.startsWith('quick-reaction:')
+    ? 'reaction'
+    : 'translate';
+}
+
+export function isReactionPhrase(
+  phrase: Pick<PhraseItem, 'reviewKind' | 'scenarioId'>
+): boolean {
+  return getPhraseReviewKind(phrase) === 'reaction';
 }
 
 export function createPhraseFromExtracted(
@@ -11,6 +35,7 @@ export function createPhraseFromExtracted(
   source: 'coach' | 'feedback',
   now = Date.now()
 ): PhraseItem {
+  const promptEn = extracted.promptEn?.trim();
   return {
     id: `phrase-${now}-${Math.random().toString(36).slice(2, 8)}`,
     english: extracted.english.trim(),
@@ -20,6 +45,8 @@ export function createPhraseFromExtracted(
     scenarioId: scenario.id,
     scenarioTitleJa: scenario.titleJa,
     source,
+    ...(extracted.reviewKind ? { reviewKind: extracted.reviewKind } : {}),
+    ...(promptEn ? { promptEn } : {}),
     createdAt: now,
     lastReviewedAt: null,
     nextReviewAt: now,
@@ -46,11 +73,15 @@ export function upsertPhrase(
   }
 
   const current = existing[existingIndex];
+  const reviewKind = incoming.reviewKind ?? current.reviewKind;
+  const promptEn = incoming.promptEn || current.promptEn;
   const updated: PhraseItem = {
     ...current,
     japanese: incoming.japanese || current.japanese,
     simpleAlternative: incoming.simpleAlternative || current.simpleAlternative,
     nuanceNote: incoming.nuanceNote || current.nuanceNote,
+    ...(reviewKind ? { reviewKind } : {}),
+    ...(promptEn ? { promptEn } : {}),
     nextReviewAt: Math.min(current.nextReviewAt, incoming.nextReviewAt),
   };
 

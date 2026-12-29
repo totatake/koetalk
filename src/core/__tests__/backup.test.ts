@@ -427,4 +427,41 @@ describe('Local JSON backup & restore', () => {
     expect('reminderTime' in batch.mergedPreferencesPatch).toBe(false);
     expect('openaiApiKey' in batch.mergedPreferencesPatch).toBe(false);
   });
+
+  it('preserves reviewKind and promptEn across backup serialize, parse, and merge', () => {
+    const reactionPhrase: PhraseItem = {
+      ...samplePhrase,
+      id: 'p-qr-1',
+      scenarioId: 'quick-reaction',
+      scenarioTitleJa: '英語3秒リアクション',
+      english: 'To go, please.',
+      japanese: '店内でお召し上がりですか、お持ち帰りですか？',
+      reviewKind: 'reaction',
+      promptEn: 'Would you like that for here or to go?',
+    };
+    const legacyPhrase: PhraseItem = {
+      ...reactionPhrase,
+      id: 'p-qr-legacy',
+      reviewKind: undefined,
+      promptEn: undefined,
+      lastReviewedAt: null,
+      reviewCount: 0,
+    };
+
+    const json = serializeBackup({
+      phrases: [reactionPhrase],
+      sessions: [],
+      settings: DEFAULT_SETTINGS,
+    });
+    const parsed = parseBackupJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.data.phrases[0].reviewKind).toBe('reaction');
+    expect(parsed.data.phrases[0].promptEn).toBe('Would you like that for here or to go?');
+
+    const merged = mergeRestoredPhrases([legacyPhrase], parsed.data.phrases);
+    expect(merged.merged[0].reviewKind).toBe('reaction');
+    expect(merged.merged[0].promptEn).toBe('Would you like that for here or to go?');
+  });
 });

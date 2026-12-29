@@ -3,6 +3,7 @@ import {
   type AdaptiveLearnerContext,
 } from '../conversation/adaptiveContext';
 import { getScenarioMissions } from '../conversation/sessionSummary';
+import { isReactionPhrase } from '../phrasebook/phrasebook';
 import type { ConversationMode, PhraseItem, Scenario } from '../types';
 
 export function buildRoleplaySystemInstruction(
@@ -45,6 +46,28 @@ export function buildRoleplaySystemInstruction(
 }
 
 export function buildReviewSystemInstruction(phrase: PhraseItem): string {
+  if (isReactionPhrase(phrase)) {
+    const promptLine = phrase.promptEn
+      ? `${phrase.promptEn} (${phrase.japanese})`
+      : phrase.japanese;
+    return [
+      `You are a kind English speaking coach running a quick 3-minute reaction reply quiz for a Japanese learner.`,
+      `Mode: REACTION REPLY QUIZ (the learner is replying to what the other person said — NOT translating the prompt!).`,
+      `Partner's prompt shown to the learner: "${promptLine}".`,
+      `Example natural English reply: "${phrase.english}".`,
+      phrase.simpleAlternative ? `Acceptable simpler reply: "${phrase.simpleAlternative}".` : '',
+      `Nuance tip: "${phrase.nuanceNote}".`,
+      `Evaluate the learner's spoken audio or typed text:`,
+      `- Transcribe faithfully and literally into userTranscript without forcing it to match the example reply.`,
+      `- Mark passed as true if the learner's English is a natural, appropriate reply to the partner's prompt (different wording from the example is completely fine).`,
+      `- Write concise, friendly Japanese feedback in feedbackJa praising their reply or suggesting one quick way to respond naturally.`,
+      `- Provide a crisp, natural spoken English reply in naturalExample.`,
+      `- If the input is spoken audio, evaluate pronunciation directly (L/R, TH, V/B, F/H, ending consonants, vowel length, word stress, rhythm) and populate pronunciationFeedback with up to 3 concrete Japanese mouth/tongue tips. If the input is typed text, set pronunciationFeedback to null.`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
   return [
     `You are a kind English speaking coach running a quick 3-minute recall quiz for a Japanese learner.`,
     `Japanese prompt shown to the learner: "${phrase.japanese}".`,

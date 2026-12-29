@@ -204,6 +204,12 @@ function normalizePhrase(raw: unknown, fallbackTime: number): PhraseItem | null 
         ? raw.scenarioTitleJa.trim()
         : '保存フレーズ',
     source,
+    ...(raw.reviewKind === 'reaction' || raw.reviewKind === 'translate'
+      ? { reviewKind: raw.reviewKind }
+      : {}),
+    ...(typeof raw.promptEn === 'string' && raw.promptEn.trim()
+      ? { promptEn: raw.promptEn.trim() }
+      : {}),
     createdAt,
     lastReviewedAt:
       typeof raw.lastReviewedAt === 'number' && Number.isFinite(raw.lastReviewedAt)
@@ -547,11 +553,15 @@ export function mergeRestoredPhrases(
 
     const primary = preferIncomingReview ? item : current;
     const secondary = preferIncomingReview ? current : item;
+    const reviewKind = primary.reviewKind ?? secondary.reviewKind;
+    const promptEn = primary.promptEn || secondary.promptEn;
     merged[idx] = {
       ...current,
       japanese: primary.japanese || secondary.japanese,
       simpleAlternative: primary.simpleAlternative || secondary.simpleAlternative,
       nuanceNote: primary.nuanceNote || secondary.nuanceNote,
+      ...(reviewKind ? { reviewKind } : {}),
+      ...(promptEn ? { promptEn } : {}),
       createdAt: Math.min(current.createdAt, item.createdAt),
       lastReviewedAt: primary.lastReviewedAt,
       nextReviewAt: primary.nextReviewAt,

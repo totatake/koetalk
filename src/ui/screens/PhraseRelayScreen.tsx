@@ -3,6 +3,7 @@ import {
   selectRelayQueue,
   STARTER_RELAY_PHRASES,
 } from '../../core/spontaneity/phraseRelay';
+import { findQuickReactionPromptByJa } from '../../core/spontaneity/quickReaction';
 import { useApp } from '../context/appContextStore';
 import { ChevronLeftIcon, ChevronRightIcon, RepeatIcon, VolumeIcon } from '../components/Icons';
 
@@ -214,10 +215,10 @@ export function PhraseRelayScreen({ onBack }: PhraseRelayScreenProps) {
           <section className="warmup-card" style={{ textAlign: 'center', gap: 14 }}>
             <p className="warmup-card__step">HANDS-FREE AUDIO RELAY</p>
             <h2 style={{ fontSize: 19, fontWeight: 800, margin: 0, color: 'var(--ink-primary)' }}>
-              日本語を見て即座に英語を口に出そう
+              日本語を見て英語で言う／相手の発言に英語で返答しよう
             </h2>
             <p className="warmup-card__ja" style={{ fontSize: 13 }}>
-              「日本語 → カウント → 正解音声再生 → 自動で次へ」を繰り返します。API通信ゼロでスキマ時間の口慣らしに最適です。
+              「お題表示 → カウント → お手本音声再生 → 自動で次へ」を繰り返します。API通信ゼロでスキマ時間の口慣らしに最適です。
             </p>
 
             <div className="stack-sm" style={{ width: '100%', textAlign: 'left' }}>
@@ -262,66 +263,95 @@ export function PhraseRelayScreen({ onBack }: PhraseRelayScreenProps) {
           </section>
         )}
 
-        {(phase === 'prompt' || phase === 'answer') && currentCard && (
-          <>
-            <section className="warmup-card" aria-live="polite" style={{ textAlign: 'center', gap: 12 }}>
-              <p className="warmup-card__step" style={{ margin: 0 }}>
-                RELAY {index + 1} / {cards.length}
-                {paused ? ' · 一時停止中' : ''}
-              </p>
-
-              <p style={{ fontSize: 21, fontWeight: 800, lineHeight: 1.4, margin: 0, color: 'var(--ink-primary)' }}>
-                {currentCard.japanese}
-              </p>
-
-              {phase === 'prompt' ? (
-                <div className="relay-countdown">
-                  <strong className="relay-countdown__num">
-                    {Math.max(0.1, countdownMs / 1000).toFixed(1)}
-                  </strong>
-                  <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                    秒以内に英語で言ってみよう！
+        {(phase === 'prompt' || phase === 'answer') && currentCard && (() => {
+          const isReaction = currentCard.reviewKind === 'reaction';
+          const reactionPromptEn = isReaction
+            ? currentCard.promptEn || findQuickReactionPromptByJa(currentCard.japanese)?.promptEn
+            : undefined;
+          return (
+            <>
+              <section className="warmup-card" aria-live="polite" style={{ textAlign: 'center', gap: 12 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+                  <p className="warmup-card__step" style={{ margin: 0 }}>
+                    RELAY {index + 1} / {cards.length}
+                    {paused ? ' · 一時停止中' : ''}
+                  </p>
+                  <span
+                    id="relay-kind-badge"
+                    className={`review-kind-badge ${
+                      isReaction ? 'review-kind-badge--reaction' : 'review-kind-badge--translate'
+                    }`}
+                  >
+                    {isReaction ? 'リアクション返答' : '英訳'}
                   </span>
-                  <div className="pattern-sprint-progress" style={{ marginTop: 4 }}>
-                    <div
-                      className="pattern-sprint-progress__fill"
-                      style={{
-                        width: `${countdownPct}%`,
-                        background: countdownMs <= 1000 ? 'var(--accent-coral)' : 'var(--coach-ink)',
-                      }}
-                    />
-                  </div>
                 </div>
-              ) : (
-                <div className="review-answer-box" style={{ width: '100%', textAlign: 'left' }}>
-                  <div className="row-between">
-                    <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coach-ink)' }}>
-                      お手本（自動再生中）
+
+                {isReaction ? (
+                  <div className="review-reaction-box">
+                    <div className="review-reaction-box__head">
+                      <span className="review-reaction-box__label">相手の発言</span>
+                    </div>
+                    <p className="review-reaction-box__ja">「{currentCard.japanese}」</p>
+                    {reactionPromptEn && (
+                      <p className="review-reaction-box__en">{reactionPromptEn}</p>
+                    )}
+                  </div>
+                ) : (
+                  <p style={{ fontSize: 21, fontWeight: 800, lineHeight: 1.4, margin: 0, color: 'var(--ink-primary)' }}>
+                    {currentCard.japanese}
+                  </p>
+                )}
+
+                {phase === 'prompt' ? (
+                  <div className="relay-countdown">
+                    <strong className="relay-countdown__num">
+                      {Math.max(0.1, countdownMs / 1000).toFixed(1)}
+                    </strong>
+                    <span style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                      {isReaction
+                        ? '秒以内に英語で返答しよう！'
+                        : '秒以内に英語で言ってみよう！'}
                     </span>
-                    <button
-                      id="relay-replay-btn"
-                      type="button"
-                      className="msg-audio-btn"
-                      onClick={handleReplay}
-                    >
-                      <VolumeIcon size={12} />
-                      もう一度聞く
-                    </button>
+                    <div className="pattern-sprint-progress" style={{ marginTop: 4 }}>
+                      <div
+                        className="pattern-sprint-progress__fill"
+                        style={{
+                          width: `${countdownPct}%`,
+                          background: countdownMs <= 1000 ? 'var(--accent-coral)' : 'var(--coach-ink)',
+                        }}
+                      />
+                    </div>
                   </div>
-                  <p className="review-answer-box__en">{currentCard.english}</p>
-                  {currentCard.simpleAlternative && (
-                    <p style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                      シンプル版: <strong>{currentCard.simpleAlternative}</strong>
-                    </p>
-                  )}
-                  {currentCard.nuanceNote && (
-                    <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                      {currentCard.nuanceNote}
-                    </p>
-                  )}
-                </div>
-              )}
-            </section>
+                ) : (
+                  <div className="review-answer-box" style={{ width: '100%', textAlign: 'left' }}>
+                    <div className="row-between">
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coach-ink)' }}>
+                        {isReaction ? '返答のお手本（自動再生中）' : 'お手本（自動再生中）'}
+                      </span>
+                      <button
+                        id="relay-replay-btn"
+                        type="button"
+                        className="msg-audio-btn"
+                        onClick={handleReplay}
+                      >
+                        <VolumeIcon size={12} />
+                        もう一度聞く
+                      </button>
+                    </div>
+                    <p className="review-answer-box__en">{currentCard.english}</p>
+                    {currentCard.simpleAlternative && (
+                      <p style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                        シンプル版: <strong>{currentCard.simpleAlternative}</strong>
+                      </p>
+                    )}
+                    {currentCard.nuanceNote && (
+                      <p style={{ fontSize: 12, color: 'var(--ink-secondary)', marginTop: 2 }}>
+                        {currentCard.nuanceNote}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </section>
 
             <div className="warmup-bottom" style={{ flexDirection: 'row', gap: 10 }}>
               <button
@@ -344,7 +374,8 @@ export function PhraseRelayScreen({ onBack }: PhraseRelayScreenProps) {
               </button>
             </div>
           </>
-        )}
+          );
+        })()}
 
         {phase === 'done' && (
           <section className="warmup-card" style={{ textAlign: 'center', gap: 14 }}>
