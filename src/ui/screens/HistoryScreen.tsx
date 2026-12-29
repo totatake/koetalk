@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { getActiveModelId } from '../../core/ai/clientFactory';
 import { computeStudyAnalytics, type PronunciationHotspot } from '../../core/analytics/analytics';
 import { buildMonthlyStudyCalendar, toLocalDateKey } from '../../core/analytics/calendar';
 import {
@@ -154,15 +155,22 @@ export function HistoryScreen({
             level: idea.level,
             category: idea.category,
           });
-      await saveCustomScenario(generated);
+      const stamped: Scenario = {
+        ...generated,
+        createdByModel: getActiveModelId(settings),
+      };
+      await saveCustomScenario(stamped);
       player.unlock?.();
-      onStartScenarioWarmup?.(generated);
+      onStartScenarioWarmup?.(stamped);
     } catch {
-      const fallback = buildFallbackCustomScenario({
-        promptJa: idea.promptJa,
-        level: idea.level,
-        category: idea.category,
-      });
+      const fallback: Scenario = {
+        ...buildFallbackCustomScenario({
+          promptJa: idea.promptJa,
+          level: idea.level,
+          category: idea.category,
+        }),
+        createdByModel: getActiveModelId(settings),
+      };
       await saveCustomScenario(fallback);
       player.unlock?.();
       onStartScenarioWarmup?.(fallback);

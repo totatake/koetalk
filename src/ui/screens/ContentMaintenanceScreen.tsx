@@ -4,15 +4,18 @@ import {
   MAX_PHRASES_PER_AUDIT,
   POLISH_CATEGORY_LABELS,
   POLISH_PRIORITY_LABELS,
+  applyScenarioPolishProposals,
   selectPhrasesForAudit,
   type PhrasePolishField,
   type PhrasePolishProposal,
+  type ScenarioPolishProposal,
 } from '../../core/maintenance/contentPolish';
 import {
   applyPhraseContentUpdate,
   isReactionPhrase,
   markPhrasesAudited,
 } from '../../core/phrasebook/phrasebook';
+import { LEVEL_LABELS } from '../../core/scenarios/scenarios';
 import { useApp } from '../context/appContextStore';
 import {
   CheckIcon,
@@ -36,13 +39,18 @@ const FIELD_LABEL_JA: Record<PhrasePolishField, string> = {
   promptEn: '相手の発言（英語）',
 };
 
+function formatShortModelLabel(modelId?: string): string {
+  if (!modelId) return '不明';
+  const idx = modelId.indexOf(':');
+  return idx >= 0 ? modelId.slice(idx + 1) : modelId;
+}
+
 export function ContentMaintenanceScreen({
   initialTab = 'phrases',
   focusScenarioId,
   onBack,
   onOpenSettings,
 }: ContentMaintenanceScreenProps) {
-  void focusScenarioId;
   const {
     phrases,
     customScenarios,
@@ -51,12 +59,14 @@ export function ContentMaintenanceScreen({
     providerLabel,
     getAiClient,
     savePhrasesBatch,
+    saveCustomScenario,
     player,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'phrases' | 'scenarios'>(initialTab);
   const [includeAudited, setIncludeAudited] = useState(false);
 
+  // Phrase tab state
   const [phraseBusy, setPhraseBusy] = useState(false);
   const [phraseError, setPhraseError] = useState<string | null>(null);
   const [phraseNotice, setPhraseNotice] = useState<string | null>(null);
@@ -64,6 +74,18 @@ export function ContentMaintenanceScreen({
   const [phraseProposals, setPhraseProposals] = useState<PhrasePolishProposal[]>([]);
   const [selectedPhraseIds, setSelectedPhraseIds] = useState<string[]>([]);
   const [showMediumPhrases, setShowMediumPhrases] = useState(false);
+
+  // Custom scenario tab state
+  const [selectedScenarioId, setSelectedScenarioId] = useState<string>(
+    () => focusScenarioId ?? customScenarios[0]?.id ?? ''
+  );
+  const [scenarioBusy, setScenarioBusy] = useState(false);
+  const [scenarioError, setScenarioError] = useState<string | null>(null);
+  const [scenarioNotice, setScenarioNotice] = useState<string | null>(null);
+  const [auditedScenarioId, setAuditedScenarioId] = useState<string | null>(null);
+  const [scenarioProposals, setScenarioProposals] = useState<ScenarioPolishProposal[]>([]);
+  const [selectedScenarioProposalIds, setSelectedScenarioProposalIds] = useState<string[]>([]);
+  const [showMediumScenarios, setShowMediumScenarios] = useState(false);
 
   const activeModelId = getActiveModelId(settings);
   const activeModelDisplay = getActiveModelDisplayLabel(settings);
@@ -90,13 +112,51 @@ export function ContentMaintenanceScreen({
     () => phraseProposals.filter((p) => p.priority === 'medium'),
     [phraseProposals]
   );
-
   const selectedPhraseSet = useMemo(() => new Set(selectedPhraseIds), [selectedPhraseIds]);
+
+  const activeScenario = useMemo(
+    () => customScenarios.find((s) => s.id === selectedScenarioId) ?? customScenarios[0] ?? null,
+    [customScenarios, selectedScenarioId]
+  );
+
+  const activeScenarioProposals = useMemo(
+    () => (activeScenario && auditedScenarioId === activeScenario.id ? scenarioProposals : []),
+    [activeScenario, auditedScenarioId, scenarioProposals]
+  );
+  const highScenarioProposals = useMemo(
+    () => activeScenarioProposals.filter((p) => p.priority === 'high'),
+    [activeScenarioProposals]
+  );
+  const mediumScenarioProposals = useMemo(
+    () => activeScenarioProposals.filter((p) => p.priority === 'medium'),
+    [activeScenarioProposals]
+  );
+  const selectedScenarioProposalSet = useMemo(
+    () => new Set(selectedScenarioProposalIds),
+    [selectedScenarioProposalIds]
+  );
 
   const togglePhraseSelection = (id: string) => {
     setSelectedPhraseIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
+  };
+
+  const toggleScenarioProposalSelection = (id: string) => {
+    setSelectedScenarioProposalIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectScenario = (id: string) => {
+    setSelectedScenarioId(id);
+    setScenarioError(null);
+    setScenarioNotice(null);
+    if (auditedScenarioId !== id) {
+      setScenarioProposals([]);
+      setSelectedScenarioProposalIds([]);
+      setShowMediumScenarios(false);
+    }
   };
 
   const handleRunPhraseAudit = async () => {
@@ -218,6 +278,87 @@ export function ContentMaintenanceScreen({
     );
   };
 
+  const handleRunScenarioAudit = async () => {
+    if (scenarioBusy || !activeScenario) return;
+    setScenarioError(null);
+    setScenarioNotice(null);
+    setScenarioBusy(true);
+
+    try {
+      const client = getAiClient();
+      if (!client.auditCustomScenario) {
+        setScenarioNotice(
+          '自作シーンの AI 校正を利用するには、設定画面で AI プロバイダを接続してください。'
+        );
+        return;
+      }
+
+      const result = await client.auditCustomScenario({
+        scenario: activeScenario,
+        modelLabel: activeModelId,
+      });
+
+      if (result.source === 'unavailable') {
+        setScenarioProposals([]);
+        setSelectedScenarioProposalIds([]);
+        setAuditedScenarioId(null);
+        setScenarioNotice(
+          result.noticeJa ??
+            'AI 接続時に校正を実行できます。設定画面でモデルを選択してください。'
+        );
+        return;
+      }
+
+      setAuditedScenarioId(activeScenario.id);
+      setScenarioProposals(result.proposals);
+      setSelectedScenarioProposalIds(
+        result.proposals.filter((p) => p.priority === 'high').map((p) => p.id)
+      );
+      setShowMediumScenarios(false);
+
+      if (result.proposals.length === 0) {
+        await saveCustomScenario({
+          ...activeScenario,
+          polishedAt: Date.now(),
+          polishedByModel: activeModelId,
+        });
+        setScenarioNotice(
+          `「${activeScenario.titleJa}」をチェックしましたが、修正が必要な表現は見つかりませんでした。`
+        );
+      }
+    } catch (err) {
+      setScenarioError(
+        err instanceof Error
+          ? err.message
+          : '自作シーンの AI チェックに失敗しました。通信環境と API 設定を確認してください。'
+      );
+    } finally {
+      setScenarioBusy(false);
+    }
+  };
+
+  const handleApplyScenarioProposals = async () => {
+    if (!activeScenario) return;
+    const { scenario: nextScenario, appliedCount } = applyScenarioPolishProposals(
+      activeScenario,
+      activeScenarioProposals,
+      selectedScenarioProposalSet,
+      activeModelId,
+      Date.now()
+    );
+    if (appliedCount === 0) return;
+
+    await saveCustomScenario(nextScenario);
+    setScenarioProposals((prev) =>
+      prev.filter((p) => !selectedScenarioProposalSet.has(p.id))
+    );
+    setSelectedScenarioProposalIds([]);
+    setScenarioError(null);
+    setScenarioNotice(
+      `「${activeScenario.titleJa}」の ${appliedCount} 項目を更新しました。過去の会話履歴との紐づけはそのまま維持されています。`
+    );
+  };
+
   const renderPhraseProposalCard = (proposal: PhrasePolishProposal) => {
     const checked = selectedPhraseSet.has(proposal.phraseId);
     const original = phraseById.get(proposal.phraseId);
@@ -283,6 +424,110 @@ export function ContentMaintenanceScreen({
             聞く（更新後）
           </button>
         </div>
+      </article>
+    );
+  };
+
+  const renderScenarioProposalCard = (proposal: ScenarioPolishProposal) => {
+    const checked = selectedScenarioProposalSet.has(proposal.id);
+    const showEnglishDiff =
+      proposal.after.english !== undefined &&
+      proposal.after.english !== (proposal.before.english ?? '');
+    const showJapaneseDiff =
+      proposal.after.japanese !== undefined &&
+      proposal.after.japanese !== (proposal.before.japanese ?? '');
+    const showTipDiff =
+      proposal.after.tipJa !== undefined &&
+      proposal.after.tipJa !== (proposal.before.tipJa ?? '');
+    const showTextDiff =
+      proposal.after.text !== undefined &&
+      proposal.after.text !== (proposal.before.text ?? '');
+
+    return (
+      <article
+        key={proposal.id}
+        className={`polish-card ${checked ? 'polish-card--selected' : ''}`}
+      >
+        <div className="polish-card__head">
+          <label className="polish-check">
+            <input
+              type="checkbox"
+              data-polish-scenario-check={proposal.id}
+              checked={checked}
+              onChange={() => toggleScenarioProposalSelection(proposal.id)}
+            />
+            <span
+              className={`polish-priority-badge polish-priority-badge--${proposal.priority}`}
+            >
+              {POLISH_PRIORITY_LABELS[proposal.priority]}
+            </span>
+          </label>
+          <div className="polish-card__tags">
+            <span className="review-kind-badge review-kind-badge--reaction">
+              {proposal.fieldLabelJa}
+            </span>
+            <span className="level-badge">{POLISH_CATEGORY_LABELS[proposal.category]}</span>
+          </div>
+        </div>
+
+        <p className="polish-card__reason">{proposal.reasonJa}</p>
+
+        <div className="polish-diff-list">
+          {showEnglishDiff && (
+            <div className="polish-diff-box">
+              <span className="polish-diff-label">英語表現</span>
+              {proposal.before.english && (
+                <p className="polish-diff-before">前: {proposal.before.english}</p>
+              )}
+              <p className="polish-diff-after">後: {proposal.after.english}</p>
+            </div>
+          )}
+          {showJapaneseDiff && (
+            <div className="polish-diff-box">
+              <span className="polish-diff-label">日本語訳</span>
+              {proposal.before.japanese && (
+                <p className="polish-diff-before">前: {proposal.before.japanese}</p>
+              )}
+              <p className="polish-diff-after">後: {proposal.after.japanese}</p>
+            </div>
+          )}
+          {showTipDiff && (
+            <div className="polish-diff-box">
+              <span className="polish-diff-label">ワンポイント</span>
+              {proposal.before.tipJa && (
+                <p className="polish-diff-before">前: {proposal.before.tipJa}</p>
+              )}
+              <p className="polish-diff-after">後: {proposal.after.tipJa}</p>
+            </div>
+          )}
+          {showTextDiff && (
+            <div className="polish-diff-box">
+              <span className="polish-diff-label">ミッション</span>
+              {proposal.before.text && (
+                <p className="polish-diff-before">前: {proposal.before.text}</p>
+              )}
+              <p className="polish-diff-after">後: {proposal.after.text}</p>
+            </div>
+          )}
+        </div>
+
+        {proposal.after.english && (
+          <div className="polish-card__foot">
+            <button
+              type="button"
+              className="msg-audio-btn"
+              onClick={() => {
+                player.unlock?.();
+                void player.speakText(proposal.after.english ?? '', 'en-US', {
+                  rate: settings.speechRate,
+                });
+              }}
+            >
+              <VolumeIcon size={13} />
+              聞く（更新後）
+            </button>
+          </div>
+        )}
       </article>
     );
   };
@@ -526,13 +771,179 @@ export function ContentMaintenanceScreen({
           )}
         </div>
       ) : (
-        <div className="empty-state">
-          <p style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
-            自作シーン校正の準備中
-          </p>
-          <p style={{ fontSize: 12.5 }}>
-            次のステップで自作シーンの項目別チェックに対応します。
-          </p>
+        <div className="stack-md">
+          {customScenarios.length === 0 ? (
+            <div className="empty-state">
+              <p style={{ fontWeight: 700, color: 'var(--ink-primary)' }}>
+                自作シーンがまだありません
+              </p>
+              <p style={{ fontSize: 12.5 }}>
+                ホームの「＋ 自分専用シーン」で作成したシーンを、後から強いモデルで校正できます。
+              </p>
+            </div>
+          ) : (
+            <>
+              <section className="maintenance-control-card" aria-label="校正する自作シーンの選択">
+                <span className="field-label" style={{ margin: 0 }}>
+                  校正するシーンを選択
+                </span>
+                <div className="maintenance-scenario-list" role="radiogroup" aria-label="自作シーン一覧">
+                  {customScenarios.map((sc) => {
+                    const selected = activeScenario?.id === sc.id;
+                    return (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-maintenance-scenario={sc.id}
+                        className={`maintenance-scenario-item ${
+                          selected ? 'maintenance-scenario-item--active' : ''
+                        }`}
+                        onClick={() => handleSelectScenario(sc.id)}
+                      >
+                        <span className="maintenance-scenario-item__title">{sc.titleJa}</span>
+                        <div className="maintenance-scenario-item__meta">
+                          <span className={`level-badge level-badge--${sc.level}`}>
+                            {LEVEL_LABELS[sc.level]}
+                          </span>
+                          {sc.polishedAt ? (
+                            <span className="retention-pill">
+                              校正済: {formatShortModelLabel(sc.polishedByModel)}
+                            </span>
+                          ) : (
+                            <span className="retention-pill retention-pill--due">未チェック</span>
+                          )}
+                          {sc.createdByModel && (
+                            <span className="level-badge">
+                              作成: {formatShortModelLabel(sc.createdByModel)}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {!isLiveMode && (
+                  <div className="alert-box alert-box--warn" role="status">
+                    デモモード中は誤検知を防ぐため自動校正を停止しています。設定画面で Gemini・OpenAI・Claude・互換 AI（または対応端末の内蔵 AI）を接続してから実行してください。
+                  </div>
+                )}
+
+                <button
+                  id="maintenance-run-scenario-btn"
+                  type="button"
+                  className="btn-primary"
+                  style={{ width: '100%' }}
+                  disabled={scenarioBusy || !isLiveMode || !activeScenario}
+                  onClick={() => void handleRunScenarioAudit()}
+                >
+                  <SparklesIcon size={16} />
+                  {scenarioBusy ? 'シーンをAIチェック中...' : 'このシーンをAIチェック'}
+                </button>
+                <p className="field-helper" style={{ margin: 0 }}>
+                  ※最初の一言・返答ヒント・事前フレーズ・ミッションを点検します。更新しても過去の会話履歴との紐づけは維持されます。
+                </p>
+              </section>
+
+              {scenarioError && (
+                <div className="alert-box alert-box--err" role="alert">
+                  {scenarioError}
+                </div>
+              )}
+
+              {scenarioNotice && (
+                <div className="alert-box alert-box--ok" role="status">
+                  {scenarioNotice}
+                </div>
+              )}
+
+              {activeScenarioProposals.length > 0 && (
+                <section className="stack-md" aria-label="シーン更新候補一覧">
+                  <div className="maintenance-result-bar">
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                      おすすめ更新 {activeScenarioProposals.length} 項目（高{' '}
+                      {highScenarioProposals.length} / 中 {mediumScenarioProposals.length}）
+                    </span>
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <button
+                        type="button"
+                        className="btn-text"
+                        style={{ fontSize: 11.5, padding: 0 }}
+                        onClick={() =>
+                          setSelectedScenarioProposalIds(
+                            highScenarioProposals.map((p) => p.id)
+                          )
+                        }
+                      >
+                        高のみ選択
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-text"
+                        style={{ fontSize: 11.5, padding: 0, color: 'var(--ink-tertiary)' }}
+                        onClick={() => setSelectedScenarioProposalIds([])}
+                      >
+                        すべて解除
+                      </button>
+                    </div>
+                  </div>
+
+                  {highScenarioProposals.length > 0 ? (
+                    <div className="stack-sm">
+                      {highScenarioProposals.map(renderScenarioProposalCard)}
+                    </div>
+                  ) : (
+                    <div className="empty-state" style={{ padding: '16px 14px' }}>
+                      <p style={{ fontSize: 13, fontWeight: 700, color: 'var(--coach-ink)' }}>
+                        おすすめ度「高」の修正はありません
+                      </p>
+                      <p style={{ fontSize: 12 }}>
+                        必要に応じて下の「おすすめ度：中」も確認できます。
+                      </p>
+                    </div>
+                  )}
+
+                  {mediumScenarioProposals.length > 0 && (
+                    <div className="stack-sm">
+                      <button
+                        id="maintenance-toggle-medium-scenarios"
+                        type="button"
+                        className="btn-secondary"
+                        style={{ width: '100%' }}
+                        aria-expanded={showMediumScenarios}
+                        onClick={() => setShowMediumScenarios((prev) => !prev)}
+                      >
+                        {showMediumScenarios
+                          ? `おすすめ度「中」を閉じる（${mediumScenarioProposals.length}項目）`
+                          : `おすすめ度「中（任意）」を表示（${mediumScenarioProposals.length}項目）`}
+                      </button>
+                      {showMediumScenarios && (
+                        <div className="stack-sm">
+                          {mediumScenarioProposals.map(renderScenarioProposalCard)}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="maintenance-apply-bar">
+                    <button
+                      id="maintenance-apply-scenario-btn"
+                      type="button"
+                      className="btn-sage"
+                      style={{ width: '100%' }}
+                      disabled={selectedScenarioProposalIds.length === 0}
+                      onClick={() => void handleApplyScenarioProposals()}
+                    >
+                      <CheckIcon size={16} />
+                      選択した {selectedScenarioProposalIds.length} 項目を更新
+                    </button>
+                  </div>
+                </section>
+              )}
+            </>
+          )}
         </div>
       )}
     </main>

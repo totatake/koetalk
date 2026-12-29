@@ -73,6 +73,14 @@ function AppShell() {
             onOpenSettings={() => navigate({ kind: 'tab', tab: 'settings' })}
             onStartQuickReaction={() => navigate({ kind: 'quick_reaction' })}
             onStartCompressedSpeaking={() => navigate({ kind: 'compressed_speaking' })}
+            onOpenMaintenance={(tab, focusScenarioId) =>
+              navigate({
+                kind: 'maintenance',
+                initialTab: tab ?? 'scenarios',
+                returnTo: 'home',
+                focusScenarioId,
+              })
+            }
           />
         )}
 

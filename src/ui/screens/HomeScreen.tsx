@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { getActiveModelId } from '../../core/ai/clientFactory';
 import { computeTodayGoalProgress } from '../../core/analytics/calendar';
 import { calculateRetrievability } from '../../core/phrasebook/fsrs';
 import { countDuePhrases } from '../../core/phrasebook/phrasebook';
@@ -34,6 +35,7 @@ type HomeScreenProps = {
   onOpenSettings: () => void;
   onStartQuickReaction?: () => void;
   onStartCompressedSpeaking?: () => void;
+  onOpenMaintenance?: (tab?: 'phrases' | 'scenarios', focusScenarioId?: string) => void;
 };
 
 const GOAL_PRESETS = [3, 5, 10, 15];
@@ -60,6 +62,7 @@ export function HomeScreen({
   onOpenSettings,
   onStartQuickReaction,
   onStartCompressedSpeaking,
+  onOpenMaintenance,
 }: HomeScreenProps) {
   const {
     phrases,
@@ -148,8 +151,12 @@ export function HomeScreen({
       const generated = client.generateScenario
         ? await client.generateScenario({ promptJa: cleaned, level: customLevel })
         : buildFallbackCustomScenario({ promptJa: cleaned, level: customLevel });
-      await saveCustomScenario(generated);
-      setCreatedScenario(generated);
+      const stamped: Scenario = {
+        ...generated,
+        createdByModel: getActiveModelId(settings),
+      };
+      await saveCustomScenario(stamped);
+      setCreatedScenario(stamped);
       setCustomPrompt('');
       setSelectedCategory('custom');
       setSelectedLevel('all');
@@ -601,36 +608,62 @@ export function HomeScreen({
             </button>
           </div>
         ) : (
-          <div className="scenario-list">
-            {filteredScenarios.map((scenario) => (
-              <article key={scenario.id} className="scenario-card">
-                <div className="scenario-card__meta">
-                  <span className={`level-badge level-badge--${scenario.level}`}>
-                    {LEVEL_LABELS[scenario.level]}
-                  </span>
-                  <span className="level-badge">{CATEGORY_LABELS[scenario.category]}</span>
-                  {scenario.isCustom && <span className="scenario-badge-custom">自作</span>}
-                  <span className="scenario-card__time">
-                    <ClockIcon size={12} />
-                    約{scenario.estimatedMinutes}分
-                  </span>
-                  {scenario.isCustom && (
-                    <button
-                      type="button"
-                      className="btn-text"
-                      style={{ padding: 2, color: 'var(--ink-tertiary)' }}
-                      aria-label={`「${scenario.titleJa}」を削除`}
-                      onClick={() => {
-                        void removeCustomScenario(scenario.id);
-                        if (createdScenario?.id === scenario.id) {
-                          setCreatedScenario(null);
-                        }
-                      }}
-                    >
-                      <TrashIcon size={14} />
-                    </button>
-                  )}
-                </div>
+          <>
+            {selectedCategory === 'custom' && customScenarios.length > 0 && onOpenMaintenance && (
+              <div className="custom-maintenance-strip">
+                <span>軽いモデルで作ったシーンを強いモデルで見直せます</span>
+                <button
+                  id="home-custom-maintenance-btn"
+                  type="button"
+                  className="hotspot-drill-btn"
+                  style={{ flexShrink: 0 }}
+                  onClick={() => onOpenMaintenance('scenarios')}
+                >
+                  自作シーンをAI校正
+                </button>
+              </div>
+            )}
+            <div className="scenario-list">
+              {filteredScenarios.map((scenario) => (
+                <article key={scenario.id} className="scenario-card">
+                  <div className="scenario-card__meta">
+                    <span className={`level-badge level-badge--${scenario.level}`}>
+                      {LEVEL_LABELS[scenario.level]}
+                    </span>
+                    <span className="level-badge">{CATEGORY_LABELS[scenario.category]}</span>
+                    {scenario.isCustom && <span className="scenario-badge-custom">自作</span>}
+                    <span className="scenario-card__time">
+                      <ClockIcon size={12} />
+                      約{scenario.estimatedMinutes}分
+                    </span>
+                    {scenario.isCustom && onOpenMaintenance && (
+                      <button
+                        type="button"
+                        data-scenario-polish={scenario.id}
+                        className="btn-text"
+                        style={{ padding: '2px 6px', fontSize: 11, color: 'var(--coach-ink)' }}
+                        onClick={() => onOpenMaintenance('scenarios', scenario.id)}
+                      >
+                        AI校正
+                      </button>
+                    )}
+                    {scenario.isCustom && (
+                      <button
+                        type="button"
+                        className="btn-text"
+                        style={{ padding: 2, color: 'var(--ink-tertiary)' }}
+                        aria-label={`「${scenario.titleJa}」を削除`}
+                        onClick={() => {
+                          void removeCustomScenario(scenario.id);
+                          if (createdScenario?.id === scenario.id) {
+                            setCreatedScenario(null);
+                          }
+                        }}
+                      >
+                        <TrashIcon size={14} />
+                      </button>
+                    )}
+                  </div>
 
                 <h3 className="scenario-card__title">{scenario.titleJa}</h3>
                 <p className="scenario-card__en">{scenario.titleEn}</p>
@@ -662,7 +695,8 @@ export function HomeScreen({
                 </div>
               </article>
             ))}
-          </div>
+            </div>
+          </>
         )}
       </section>
     </main>

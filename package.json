@@ -1,7 +1,7 @@
 {
   "name": "lingopace",
   "private": true,
-  "version": "0.21.2",
+  "version": "0.22.0",
   "description": "Beginner-friendly AI English conversation PWA built with TypeScript, React, Vite, and Gemini API (Ports & Adapters architecture).",
   "type": "module",
   "scripts": {
