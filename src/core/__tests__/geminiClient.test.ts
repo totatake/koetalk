@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GeminiClient, normalizeAudioMimeType } from '../gemini/client';
+import { GeminiApiError, GeminiClient, normalizeAudioMimeType } from '../gemini/client';
 import { DemoConversationClient } from '../gemini/demoClient';
 import { SCENARIOS } from '../scenarios/scenarios';
 
@@ -348,5 +348,224 @@ describe('GeminiClient & DemoConversationClient', () => {
     await expect(
       nonAsciiClient.evaluateReview({ phrase: dummyPhrase, input: { type: 'text', text: 'hi' } })
     ).rejects.toThrow('APIキーに無効な文字（全角文字やスペースなど）が含まれています。キーをコピーし直してください。');
+  });
+
+  it('uses 8192 maxOutputTokens for auditPhrases and joins multiple non-thought parts', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({
+        candidates: [
+          {
+            finishReason: 'STOP',
+            content: {
+              parts: [
+                { thought: true, text: 'brief reasoning' },
+                { text: '{"proposals":[{"phraseId":"p1","priority":"high",' },
+                {
+                  text: '"category":"grammar_unnatural","reasonJa":"三単現の s が必要です。","english":"He likes coffee.","japanese":"","simpleAlternative":"","nuanceNote":"","promptEn":""}]}',
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    const now = Date.now();
+    const client = new GeminiClient({
+      apiKey: 'AIzaTestKey123',
+      model: 'gemini-4-hydrogen',
+      fetchImpl: mockFetch,
+    });
+
+    const res = await client.auditPhrases({
+      phrases: [
+        {
+          id: 'p1',
+          english: 'He like coffee.',
+          japanese: '彼はコーヒーが好きです。',
+          nuanceNote: '',
+          scenarioId: 's1',
+          scenarioTitleJa: 'カフェ',
+          source: 'manual',
+          createdAt: now,
+          lastReviewedAt: null,
+          nextReviewAt: now,
+          reviewCount: 0,
+          masteryLevel: 0,
+        },
+      ],
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(mockFetch.mock.calls[0][1].body);
+    expect(body.generationConfig.maxOutputTokens).toBe(8192);
+    expect(res.proposals).toHaveLength(1);
+    expect(res.proposals[0].after.english).toBe('He likes coffee.');
+  });
+
+  it('automatically splits and retries auditPhrases when a batch hits MAX_TOKENS in thinking', async () => {
+    const now = Date.now();
+    const phrases = ['p1', 'p2', 'p3', 'p4'].map((id) => ({
+      id,
+      english: `I like ${id}.`,
+      japanese: `${id} が好きです。`,
+      nuanceNote: '',
+      scenarioId: 's1',
+      scenarioTitleJa: '日常',
+      source: 'manual' as const,
+      createdAt: now,
+      lastReviewedAt: null,
+      nextReviewAt: now,
+      reviewCount: 0,
+      masteryLevel: 0 as const,
+    }));
+
+    const mockFetch = vi
+      .fn()
+      // 1st call (4 items): exhausted in thinking
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          candidates: [
+            {
+              finishReason: 'MAX_TOKENS',
+              content: { parts: [{ thought: true, text: 'long thought truncated...' }] },
+            },
+          ],
+        }),
+      })
+      // 2nd call (left half: p1, p2): medium proposal for p2
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      proposals: [
+                        {
+                          phraseId: 'p2',
+                          priority: 'medium',
+                          category: 'more_natural',
+                          reasonJa: 'より自然な表現です。',
+                          english: 'I really like p2.',
+                          japanese: '',
+                          simpleAlternative: '',
+                          nuanceNote: '',
+                          promptEn: '',
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      })
+      // 3rd call (right half: p3, p4): high proposal for p4
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({
+          candidates: [
+            {
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      proposals: [
+                        {
+                          phraseId: 'p4',
+                          priority: 'high',
+                          category: 'grammar_unnatural',
+                          reasonJa: 'より明確な表現です。',
+                          english: 'I love p4.',
+                          japanese: '',
+                          simpleAlternative: '',
+                          nuanceNote: '',
+                          promptEn: '',
+                        },
+                      ],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      });
+
+    const client = new GeminiClient({
+      apiKey: 'AIzaTestKey123',
+      model: 'gemini-4-hydrogen',
+      fetchImpl: mockFetch,
+    });
+
+    const res = await client.auditPhrases({ phrases });
+    expect(mockFetch).toHaveBeenCalledTimes(3);
+    expect(res.checkedIds).toEqual(['p1', 'p2', 'p3', 'p4']);
+    expect(res.proposals.map((p) => p.phraseId)).toEqual(['p4', 'p2']);
+    expect(res.proposals[0].priority).toBe('high');
+    expect(res.proposals[1].priority).toBe('medium');
+  });
+
+  it('throws GeminiApiError with code MAX_TOKENS when a single-item audit exhausts tokens in thinking', async () => {
+    const now = Date.now();
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({
+        candidates: [
+          {
+            finishReason: 'MAX_TOKENS',
+            content: { parts: [{ thought: true, text: 'only thinking' }] },
+          },
+        ],
+      }),
+    });
+
+    const client = new GeminiClient({
+      apiKey: 'AIzaTestKey123',
+      model: 'gemini-4-hydrogen',
+      fetchImpl: mockFetch,
+    });
+
+    await expect(
+      client.auditPhrases({
+        phrases: [
+          {
+            id: 'p1',
+            english: 'Hello.',
+            japanese: 'こんにちは。',
+            nuanceNote: '',
+            scenarioId: 's1',
+            scenarioTitleJa: '挨拶',
+            source: 'manual',
+            createdAt: now,
+            lastReviewedAt: null,
+            nextReviewAt: now,
+            reviewCount: 0,
+            masteryLevel: 0,
+          },
+        ],
+      })
+    ).rejects.toMatchObject({
+      name: 'GeminiApiError',
+      code: 'MAX_TOKENS',
+    } satisfies Partial<GeminiApiError>);
   });
 });

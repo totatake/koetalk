@@ -4,7 +4,7 @@
 将来的に React Native（Expo）へ移行するときも、ビジネスロジック（`src/core/`）とポート契約（`src/ports/`）をそのまま再利用できます。
 
 - **ライブアプリ**: https://totatake.github.io/lingopace/ （旧名: KoeTalk）
-- **現在バージョン**: `v0.22.0`（Service Worker キャッシュ `v25`）
+- **現在バージョン**: `v0.22.1`（Service Worker キャッシュ `v26`）
 - **使い方ガイド**: **[ユーザーマニュアル（docs/user-manual.md）](./docs/user-manual.md)**
 
 ---

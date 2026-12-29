@@ -264,9 +264,11 @@ export class ClaudeClient implements AiConversationClient {
       buildPhraseAuditSystemInstruction(),
       buildPhraseAuditJsonInstruction(),
     ].join('\n\n');
-    const rawText = await this.requestMessages(systemText, [
-      { role: 'user', content: buildPhraseAuditUserPrompt(params.phrases) },
-    ]);
+    const rawText = await this.requestMessages(
+      systemText,
+      [{ role: 'user', content: buildPhraseAuditUserPrompt(params.phrases) }],
+      4096
+    );
     const parsed = extractJsonObject<Record<string, unknown>>(rawText);
     return normalizePhraseAuditResult(parsed, { ...params, modelLabel });
   }
@@ -277,9 +279,11 @@ export class ClaudeClient implements AiConversationClient {
       buildScenarioAuditSystemInstruction(),
       buildScenarioAuditJsonInstruction(),
     ].join('\n\n');
-    const rawText = await this.requestMessages(systemText, [
-      { role: 'user', content: buildScenarioAuditUserPrompt(params.scenario) },
-    ]);
+    const rawText = await this.requestMessages(
+      systemText,
+      [{ role: 'user', content: buildScenarioAuditUserPrompt(params.scenario) }],
+      4096
+    );
     const parsed = extractJsonObject<Record<string, unknown>>(rawText);
     return normalizeScenarioAuditResult(parsed, { ...params, modelLabel });
   }
@@ -317,7 +321,8 @@ export class ClaudeClient implements AiConversationClient {
 
   private async requestMessages(
     system: string,
-    messages: Array<{ role: 'user' | 'assistant'; content: string }>
+    messages: Array<{ role: 'user' | 'assistant'; content: string }>,
+    maxTokens = 2048
   ): Promise<string> {
     if (!this.apiKey) {
       throw new Error('Claude APIキーが設定されていません。設定画面から入力してください。');
@@ -335,7 +340,7 @@ export class ClaudeClient implements AiConversationClient {
         },
         body: JSON.stringify({
           model: this.model,
-          max_tokens: 2048,
+          max_tokens: maxTokens,
           system,
           messages,
         }),

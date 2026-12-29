@@ -2,6 +2,13 @@
 
 LingoPace（旧名: KoeTalk）の主な変更履歴です。詳細は `git log` を参照してください。
 
+## v0.22.1（2026-12-29）
+- **思考モデル（`gemini-4-hydrogen` 等）での保存フレーズ校正エラー修正**:
+  - 思考トークンが `maxOutputTokens` 上限（従来 `3072`）を消費して非思考 JSON が空になる問題に対応するため、`auditPhrases` / `auditCustomScenario` のトークン上限を `8192`（シナリオ生成・学習提案・3 秒リアクション振り返りは `6144`、Claude 校正は `4096`）へ引き上げました。
+  - `requestStructured` で複数の非思考 `text` パーツを結合して解析（`extractJsonObject` フォールバック付き）し、`MAX_TOKENS` 等の失敗理由を明示するように改善しました。
+  - `GeminiClient.auditPhrases` に **自動分割リトライ** を追加し、複数件のチェックで上限・空応答・解析エラーが起きた場合は自動で前半／後半に分けて再実行・結果統合するようにしました。
+  - 校正プロンプトに内部思考を簡潔に留めて JSON を速やかに返す指示を追記しました。
+
 ## v0.22.0（2026-12-29）— Phase 9 完了
 - **Phase 9-1（基盤）**: `PhraseItem`・`Scenario` に任意の校正メタデータ（`contentUpdatedAt` / `polishedAt` / `polishedByModel` / `createdByModel`）を追加。バックアップ JSON マージおよび Google Drive 同期で、`id` 照合と `contentUpdatedAt` 優先により英文校正後の重複復活・巻き戻りを防止。沈黙ルール（「自然なら 0 件」）とおすすめ度 2 段階（高／中）を備えた校正コア（`src/core/maintenance/contentPolish.ts`）および全 AI クライアント対応・テストを追加。
 - **Phase 9-2（保存フレーズ校正）**: 共通画面「表現メンテナンス」（`ContentMaintenanceScreen`）を新設し、フレーズ帳ヘッダー・設定画面から起動可能に。おすすめ度「高」を初期表示＆チェック ON、「中」を折りたたみ＆初期 OFF とし、Before → After 差分・音声試聴・チェック選択による一括更新（FSRS 復習履歴・定着度維持、重複衝突の安全統合）に対応。

@@ -1,4 +1,5 @@
 import {
+  extractJsonObject,
   normalizePronunciationEvalResponse,
   normalizeReviewResponse,
   normalizeTurnResponse,
@@ -146,13 +147,17 @@ export function sanitizeApiKey(raw: string): string {
 
 const PRINTABLE_ASCII_KEY_REGEX = /^[\x21-\x7E]+$/;
 
+export type GeminiApiErrorCode = 'MAX_TOKENS' | 'EMPTY' | 'PARSE';
+
 export class GeminiApiError extends Error {
   readonly status?: number;
+  readonly code?: GeminiApiErrorCode;
 
-  constructor(message: string, status?: number) {
+  constructor(message: string, status?: number, code?: GeminiApiErrorCode) {
     super(message);
     this.name = 'GeminiApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -286,7 +291,8 @@ export class GeminiClient implements AiConversationClient {
     const parsed = await this.requestStructured<Record<string, unknown>>(
       systemText,
       contents,
-      SCENARIO_GEN_RESPONSE_SCHEMA
+      SCENARIO_GEN_RESPONSE_SCHEMA,
+      { maxOutputTokens: 6144 }
     );
     return normalizeGeneratedScenario(parsed, params);
   }
@@ -302,7 +308,8 @@ export class GeminiClient implements AiConversationClient {
     const parsed = await this.requestStructured<Record<string, unknown>>(
       systemText,
       [{ role: 'user', parts: [{ text: digest }] }],
-      LEARNING_INSIGHTS_RESPONSE_SCHEMA
+      LEARNING_INSIGHTS_RESPONSE_SCHEMA,
+      { maxOutputTokens: 6144 }
     );
     return normalizeLearningInsights(parsed, params, 'ai');
   }
@@ -316,7 +323,8 @@ export class GeminiClient implements AiConversationClient {
     const parsed = await this.requestStructured<Record<string, unknown>>(
       buildQuickReactionEvalSystemInstruction(),
       [{ role: 'user', parts: [{ text: buildQuickReactionDigest(params.attempts) }] }],
-      QUICK_REACTION_EVAL_SCHEMA
+      QUICK_REACTION_EVAL_SCHEMA,
+      { maxOutputTokens: 6144 }
     );
     return normalizeQuickReactionSummary(parsed, params.attempts, 'ai');
   }
@@ -346,12 +354,52 @@ export class GeminiClient implements AiConversationClient {
     if (params.phrases.length === 0) {
       return { source: 'ai', modelLabel, checkedIds: [], proposals: [] };
     }
-    const parsed = await this.requestStructured<Record<string, unknown>>(
-      buildPhraseAuditSystemInstruction(),
-      [{ role: 'user', parts: [{ text: buildPhraseAuditUserPrompt(params.phrases) }] }],
-      PHRASE_AUDIT_RESPONSE_SCHEMA
-    );
-    return normalizePhraseAuditResult(parsed, { ...params, modelLabel });
+    try {
+      const parsed = await this.requestStructured<Record<string, unknown>>(
+        buildPhraseAuditSystemInstruction(),
+        [{ role: 'user', parts: [{ text: buildPhraseAuditUserPrompt(params.phrases) }] }],
+        PHRASE_AUDIT_RESPONSE_SCHEMA,
+        { maxOutputTokens: 8192 }
+      );
+      return normalizePhraseAuditResult(parsed, { ...params, modelLabel });
+    } catch (err) {
+      const isRetryableSplitError =
+        err instanceof GeminiApiError &&
+        (err.code === 'MAX_TOKENS' || err.code === 'EMPTY' || err.code === 'PARSE');
+      if (!isRetryableSplitError || params.phrases.length <= 1) {
+        throw err;
+      }
+
+      const mid = Math.ceil(params.phrases.length / 2);
+      const left = await this.auditPhrases({
+        phrases: params.phrases.slice(0, mid),
+        modelLabel,
+      });
+      const right = await this.auditPhrases({
+        phrases: params.phrases.slice(mid),
+        modelLabel,
+      });
+
+      const checkedIds = Array.from(new Set([...left.checkedIds, ...right.checkedIds]));
+      const seenProposalIds = new Set<string>();
+      const mergedProposals = [...left.proposals, ...right.proposals]
+        .filter((proposal) => {
+          if (seenProposalIds.has(proposal.phraseId)) return false;
+          seenProposalIds.add(proposal.phraseId);
+          return true;
+        })
+        .sort((a, b) => {
+          if (a.priority === b.priority) return 0;
+          return a.priority === 'high' ? -1 : 1;
+        });
+
+      return {
+        source: 'ai',
+        modelLabel,
+        checkedIds,
+        proposals: mergedProposals,
+      };
+    }
   }
 
   async auditCustomScenario(params: AuditScenarioParams): Promise<ScenarioAuditResult> {
@@ -359,7 +407,8 @@ export class GeminiClient implements AiConversationClient {
     const parsed = await this.requestStructured<Record<string, unknown>>(
       buildScenarioAuditSystemInstruction(),
       [{ role: 'user', parts: [{ text: buildScenarioAuditUserPrompt(params.scenario) }] }],
-      SCENARIO_AUDIT_RESPONSE_SCHEMA
+      SCENARIO_AUDIT_RESPONSE_SCHEMA,
+      { maxOutputTokens: 8192 }
     );
     return normalizeScenarioAuditResult(parsed, { ...params, modelLabel });
   }
@@ -396,7 +445,8 @@ export class GeminiClient implements AiConversationClient {
   private async requestStructured<T>(
     systemText: string,
     contents: Array<{ role: string; parts: Array<Record<string, unknown>> }>,
-    responseSchema: Record<string, unknown>
+    responseSchema: Record<string, unknown>,
+    options?: { maxOutputTokens?: number }
   ): Promise<T> {
     if (!this.apiKey) {
       throw new GeminiApiError('Gemini APIキーが設定されていません。設定画面から入力してください。');
@@ -416,7 +466,7 @@ export class GeminiClient implements AiConversationClient {
       generationConfig: {
         responseMimeType: 'application/json',
         responseSchema,
-        maxOutputTokens: 3072,
+        maxOutputTokens: options?.maxOutputTokens ?? 3072,
       },
     });
 
@@ -513,17 +563,51 @@ export class GeminiClient implements AiConversationClient {
     }
 
     const payload = (await response.json()) as GeminiResponseJson;
-    const parts = payload.candidates?.[0]?.content?.parts ?? [];
-    const textPart = parts.find((part) => typeof part.text === 'string' && !part.thought);
+    const candidate = payload.candidates?.[0];
+    const finishReason = candidate?.finishReason;
+    const parts = candidate?.content?.parts ?? [];
+    const combinedText = parts
+      .filter((part) => typeof part.text === 'string' && !part.thought)
+      .map((part) => part.text ?? '')
+      .join('')
+      .trim();
 
-    if (!textPart?.text) {
-      throw new GeminiApiError('AIからの応答が空でした。もう一度お試しください。');
+    if (!combinedText) {
+      if (finishReason === 'MAX_TOKENS') {
+        throw new GeminiApiError(
+          'AIの思考・応答がトークン上限に達したため結果を受け取れませんでした。もう一度お試しください。',
+          undefined,
+          'MAX_TOKENS'
+        );
+      }
+      const reasonSuffix =
+        finishReason && finishReason !== 'STOP' ? `（理由: ${finishReason}）` : '';
+      throw new GeminiApiError(
+        `AIからの応答が空でした${reasonSuffix}。もう一度お試しください。`,
+        undefined,
+        'EMPTY'
+      );
     }
 
     try {
-      return JSON.parse(textPart.text) as T;
+      return JSON.parse(combinedText) as T;
     } catch {
-      throw new GeminiApiError('AIの応答形式の読み取りに失敗しました。もう一度お試しください。');
+      try {
+        return extractJsonObject<T>(combinedText);
+      } catch {
+        if (finishReason === 'MAX_TOKENS') {
+          throw new GeminiApiError(
+            'AIの思考・応答がトークン上限に達したため結果を受け取れませんでした。もう一度お試しください。',
+            undefined,
+            'MAX_TOKENS'
+          );
+        }
+        throw new GeminiApiError(
+          'AIの応答形式の読み取りに失敗しました。もう一度お試しください。',
+          undefined,
+          'PARSE'
+        );
+      }
     }
   }
 }

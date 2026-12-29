@@ -214,7 +214,8 @@ export function buildPhraseAuditSystemInstruction(): string {
     '5. For entries marked [kind: reaction], japanese is what the PARTNER says (and promptEn is the partner English line), while english is the learner reply. NEVER turn a reaction reply into a literal translation of the partner prompt.',
     '6. Output empty string "" for any field that should stay unchanged. Never invent filler edits.',
     '7. Write reasonJa in 1 concise, encouraging Japanese sentence.',
-    '8. Output clean JSON only.',
+    '8. Keep internal reasoning brief and output the JSON promptly.',
+    '9. Output clean JSON only.',
   ].join('\n');
 }
 
@@ -273,7 +274,8 @@ export function buildScenarioAuditSystemInstruction(): string {
     '5. Valid fieldKey values are ONLY those listed in the input (opening, hint_0..2, warmup_0..3, mission_0..2).',
     '6. Output empty string "" for any sub-field that should remain unchanged.',
     '7. Write reasonJa in 1 concise Japanese sentence.',
-    '8. Output clean JSON only.',
+    '8. Keep internal reasoning brief and output the JSON promptly.',
+    '9. Output clean JSON only.',
   ].join('\n');
 }
 
