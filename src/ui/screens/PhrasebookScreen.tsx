@@ -14,6 +14,7 @@ import {
 type PhrasebookScreenProps = {
   onStartReview: () => void;
   onStartRelay?: () => void;
+  onOpenMaintenance?: () => void;
 };
 
 type PhraseFilter = 'all' | 'due' | 'mastered';
@@ -27,7 +28,11 @@ function formatNextDue(nextReviewAt: number, now: number): string {
   return `あと${days}日`;
 }
 
-export function PhrasebookScreen({ onStartReview, onStartRelay }: PhrasebookScreenProps) {
+export function PhrasebookScreen({
+  onStartReview,
+  onStartRelay,
+  onOpenMaintenance,
+}: PhrasebookScreenProps) {
   const { phrases, removePhrase, seedSamplePhrases, player, settings, openSentenceTutor } =
     useApp();
   const [filter, setFilter] = useState<PhraseFilter>('all');
@@ -54,6 +59,16 @@ export function PhrasebookScreen({ onStartReview, onStartRelay }: PhrasebookScre
 
         {phrases.length > 0 && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {onOpenMaintenance && (
+              <button
+                id="phrasebook-open-maintenance"
+                type="button"
+                className="hotspot-drill-btn"
+                onClick={onOpenMaintenance}
+              >
+                AI校正
+              </button>
+            )}
             {onStartRelay && (
               <button
                 id="phrasebook-start-relay"

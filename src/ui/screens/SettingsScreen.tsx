@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { getActiveModelDisplayLabel } from '../../core/ai/clientFactory';
 import { testClaudeConnection } from '../../core/ai/claudeClient';
 import { DEFAULT_OPENAI_BASE_URL, testOpenAiCompatibleConnection } from '../../core/ai/openAiClient';
 import { parseBackupJson, type BackupImportItem } from '../../core/backup/backup';
@@ -16,7 +17,7 @@ import type { AiProviderId, CustomAudioMode, DriveSyncScope } from '../../core/t
 import { APP_VERSION, SW_CACHE_VERSION } from '../../core/version';
 import type { LocalAiStatus } from '../../ports/LocalAi';
 import { useApp } from '../context/appContextStore';
-import { EyeIcon, EyeOffIcon, TrashIcon, VolumeIcon } from '../components/Icons';
+import { EyeIcon, EyeOffIcon, SparklesIcon, TrashIcon, VolumeIcon } from '../components/Icons';
 
 const PRESET_GEMINI_MODELS = [
   { id: 'gemini-3.5-flash-lite', label: 'gemini-3.5-flash-lite（推奨・高速）' },
@@ -48,7 +49,11 @@ function buildBackupFilename(now = new Date()): string {
   return `lingopace-backup-${year}-${month}-${day}.json`;
 }
 
-export function SettingsScreen() {
+type SettingsScreenProps = {
+  onOpenMaintenance?: () => void;
+};
+
+export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
   const {
     phrases,
     sessions,
@@ -846,6 +851,29 @@ export function SettingsScreen() {
           </div>
         )}
       </section>
+
+      {/* Content Maintenance (AI Proofreading) */}
+      {onOpenMaintenance && (
+        <section className="settings-group" aria-label="表現メンテナンス">
+          <h2 className="settings-group__title">表現メンテナンス（AI校正）</h2>
+          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
+            現在のモデル: <strong>{getActiveModelDisplayLabel(settings)}</strong>
+            <br />
+            保存フレーズ <strong>{phrases.length}</strong> 件・自作シーン{' '}
+            <strong>{customScenarios.length}</strong> 件の中から、おすすめ度の高い改善だけを選択式で更新できます。
+          </p>
+          <button
+            id="settings-open-maintenance-btn"
+            type="button"
+            className="btn-sage"
+            style={{ width: '100%' }}
+            onClick={onOpenMaintenance}
+          >
+            <SparklesIcon size={15} />
+            表現メンテナンスを開く
+          </button>
+        </section>
+      )}
 
       {/* Local Data Backup / Restore */}
       <section className="settings-group" aria-label="ローカルデータ管理">

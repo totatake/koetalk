@@ -49,6 +49,7 @@ export type AppContextValue = {
     outcome: boolean | ReviewRating
   ) => Promise<PhraseItem | null>;
   removePhrase: (id: string) => Promise<void>;
+  savePhrasesBatch: (updated: PhraseItem[], deleteIds?: string[]) => Promise<void>;
   seedSamplePhrases: () => Promise<void>;
   saveCompletedSession: (session: SessionRecord) => Promise<void>;
   removeSession: (id: string) => Promise<void>;

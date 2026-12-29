@@ -188,6 +188,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [adapters]
   );
 
+  const savePhrasesBatch = useCallback(
+    async (updated: PhraseItem[], deleteIds: string[] = []) => {
+      if (updated.length === 0 && deleteIds.length === 0) return;
+      const deleteSet = new Set(deleteIds);
+      const updatedMap = new Map(updated.map((item) => [item.id, item]));
+      const next = phrasesRef.current
+        .filter((item) => !deleteSet.has(item.id))
+        .map((item) => updatedMap.get(item.id) ?? item);
+
+      for (const item of updated) {
+        if (!next.some((existing) => existing.id === item.id) && !deleteSet.has(item.id)) {
+          next.unshift(item);
+        }
+      }
+      next.sort((a, b) => b.createdAt - a.createdAt);
+
+      phrasesRef.current = next;
+      setPhrases(next);
+      for (const item of updated) {
+        await adapters.storage.savePhrase(item);
+      }
+      for (const id of deleteIds) {
+        await adapters.storage.deletePhrase(id);
+      }
+    },
+    [adapters]
+  );
+
   const seedSamplePhrases = useCallback(async () => {
     const samples = createSampleStarterPhrases();
     let next = phrasesRef.current;
@@ -429,6 +457,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addOrUpdatePhrase,
       recordPhraseReview,
       removePhrase,
+      savePhrasesBatch,
       seedSamplePhrases,
       saveCompletedSession,
       removeSession,
@@ -456,6 +485,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addOrUpdatePhrase,
       recordPhraseReview,
       removePhrase,
+      savePhrasesBatch,
       seedSamplePhrases,
       saveCompletedSession,
       removeSession,

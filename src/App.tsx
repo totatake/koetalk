@@ -7,6 +7,7 @@ import { SentenceTutorSheet } from './ui/components/SentenceTutorSheet';
 import { AppProvider } from './ui/context/AppContext';
 import { useApp } from './ui/context/appContextStore';
 import { CompressedSpeakingScreen } from './ui/screens/CompressedSpeakingScreen';
+import { ContentMaintenanceScreen } from './ui/screens/ContentMaintenanceScreen';
 import { HistoryScreen } from './ui/screens/HistoryScreen';
 import { HomeScreen } from './ui/screens/HomeScreen';
 import { PhrasebookScreen } from './ui/screens/PhrasebookScreen';
@@ -26,7 +27,13 @@ type ActiveView =
   | { kind: 'pronunciation_drill'; hotspot: PronunciationHotspot }
   | { kind: 'phrase_relay' }
   | { kind: 'quick_reaction' }
-  | { kind: 'compressed_speaking' };
+  | { kind: 'compressed_speaking' }
+  | {
+      kind: 'maintenance';
+      initialTab: 'phrases' | 'scenarios';
+      returnTo: NavTab;
+      focusScenarioId?: string;
+    };
 
 function AppShell() {
   const { phrases, isReady, tutorTarget, closeSentenceTutor } = useApp();
@@ -73,6 +80,9 @@ function AppShell() {
           <PhrasebookScreen
             onStartReview={() => navigate({ kind: 'review' })}
             onStartRelay={() => navigate({ kind: 'phrase_relay' })}
+            onOpenMaintenance={() =>
+              navigate({ kind: 'maintenance', initialTab: 'phrases', returnTo: 'phrases' })
+            }
           />
         )}
 
@@ -86,7 +96,22 @@ function AppShell() {
           />
         )}
 
-        {view.kind === 'tab' && view.tab === 'settings' && <SettingsScreen />}
+        {view.kind === 'tab' && view.tab === 'settings' && (
+          <SettingsScreen
+            onOpenMaintenance={() =>
+              navigate({ kind: 'maintenance', initialTab: 'phrases', returnTo: 'settings' })
+            }
+          />
+        )}
+
+        {view.kind === 'maintenance' && (
+          <ContentMaintenanceScreen
+            initialTab={view.initialTab}
+            focusScenarioId={view.focusScenarioId}
+            onBack={() => navigate({ kind: 'tab', tab: view.returnTo })}
+            onOpenSettings={() => navigate({ kind: 'tab', tab: 'settings' })}
+          />
+        )}
 
         {view.kind === 'warmup' && (
           <WarmupScreen
