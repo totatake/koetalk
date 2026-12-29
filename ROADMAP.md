@@ -202,6 +202,7 @@ LingoPace の良さ（軽さ・気楽さ・プライバシー）を損なわな�
 ## 関連ドキュメント
 
 - [README.md](./README.md) — プロジェクト概要・セットアップ
+- [ユーザーマニュアル（docs/user-manual.md）](./docs/user-manual.md) — 画面別ガイド・設定・トラブルシューティング
 - [要件定義書（docs/requirements.md）](./docs/requirements.md)
 - [アーキテクチャ設計書（docs/architecture.md）](./docs/architecture.md)
 - [ADR 一覧（docs/adr/README.md）](./docs/adr/README.md)
