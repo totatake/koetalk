@@ -3,7 +3,13 @@ import { buildPatternDrillForScenario } from '../../core/scenarios/patternDrill'
 import type { PronunciationEvalResponse, Scenario } from '../../core/types';
 import type { RecordedAudio } from '../../ports/AudioRecorder';
 import { useApp } from '../context/appContextStore';
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, VolumeIcon } from '../components/Icons';
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  HelpCircleIcon,
+  VolumeIcon,
+} from '../components/Icons';
 import { PronunciationCard } from '../components/PronunciationCard';
 import { PushToTalkButton } from '../components/PushToTalkButton';
 
@@ -28,7 +34,15 @@ function renderHighlightedSentence(sentence: string, highlight: string) {
 }
 
 export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps) {
-  const { player, recorder, speechRecognizer, settings, getAiClient, updateSettings } = useApp();
+  const {
+    player,
+    recorder,
+    speechRecognizer,
+    settings,
+    getAiClient,
+    updateSettings,
+    openSentenceTutor,
+  } = useApp();
   const [mode, setMode] = useState<'phrases' | 'pattern'>('phrases');
   const [index, setIndex] = useState(0);
   const [patternIndex, setPatternIndex] = useState(0);
@@ -408,8 +422,36 @@ export function WarmupScreen({ scenario, onBack, onComplete }: WarmupScreenProps
           </div>
 
           <div className="warmup-card__tip">
-            <strong>ワンポイント：</strong>
-            {activeTip}
+            <div className="row-between" style={{ gap: 8, alignItems: 'flex-start' }}>
+              <span>
+                <strong>ワンポイント：</strong>
+                {activeTip}
+              </span>
+              {!showPatternVeil && (
+                <button
+                  id="warmup-tutor-btn"
+                  type="button"
+                  className="msg-audio-btn msg-tutor-btn"
+                  style={{ flexShrink: 0 }}
+                  onClick={() => {
+                    setTimerRunning(false);
+                    openSentenceTutor({
+                      english: activeEnglish,
+                      japanese: activeJapanese,
+                      tipJa: activeTip,
+                      scenarioId: scenario.id,
+                      scenarioTitleJa: scenario.titleJa,
+                      contextJa: isPatternMode
+                        ? `ウォームアップ・パターン「${patternDrill.patternTemplate}」`
+                        : 'ウォームアップ例文',
+                    });
+                  }}
+                >
+                  <HelpCircleIcon size={13} />
+                  解説・質問
+                </button>
+              )}
+            </div>
           </div>
 
           {evaluating && (

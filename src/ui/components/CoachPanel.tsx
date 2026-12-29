@@ -1,5 +1,6 @@
+import type { SentenceTutorTarget } from '../../core/tutor/sentenceTutor';
 import type { CoachAdvice } from '../../core/types';
-import { SparklesIcon, VolumeIcon } from './Icons';
+import { HelpCircleIcon, SparklesIcon, VolumeIcon } from './Icons';
 
 type CoachPanelProps = {
   advice: CoachAdvice;
@@ -8,6 +9,7 @@ type CoachPanelProps = {
   showQuickTry?: boolean;
   onSpeak: (text: string, rate?: number) => void;
   onQuickTryPhrase?: (english: string) => void;
+  onExplainSentence?: (target: SentenceTutorTarget) => void;
 };
 
 export function CoachPanel({
@@ -17,6 +19,7 @@ export function CoachPanel({
   showQuickTry = false,
   onSpeak,
   onQuickTryPhrase,
+  onExplainSentence,
 }: CoachPanelProps) {
   return (
     <section className="coach-panel" aria-label="コーチモードの英語表現ガイド">
@@ -28,15 +31,35 @@ export function CoachPanel({
       <div className="coach-option">
         <div className="coach-option__top">
           <span className="coach-option__label">簡単な表現</span>
-          <button
-            type="button"
-            className="msg-audio-btn"
-            onClick={() => onSpeak(advice.simpleOption.english, speechRate)}
-            aria-label={`簡単な表現を読み上げ: ${advice.simpleOption.english}`}
-          >
-            <VolumeIcon size={14} />
-            聞く
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            {onExplainSentence && (
+              <button
+                id="coach-tutor-simple"
+                type="button"
+                className="msg-audio-btn msg-tutor-btn"
+                onClick={() =>
+                  onExplainSentence({
+                    english: advice.simpleOption.english,
+                    japanese: advice.simpleOption.japaneseNote,
+                    tipJa: advice.explanation,
+                    contextJa: 'コーチモード・簡単な表現',
+                  })
+                }
+              >
+                <HelpCircleIcon size={13} />
+                解説・質問
+              </button>
+            )}
+            <button
+              type="button"
+              className="msg-audio-btn"
+              onClick={() => onSpeak(advice.simpleOption.english, speechRate)}
+              aria-label={`簡単な表現を読み上げ: ${advice.simpleOption.english}`}
+            >
+              <VolumeIcon size={14} />
+              聞く
+            </button>
+          </div>
         </div>
         <p className="coach-option__en">{advice.simpleOption.english}</p>
         <p className="coach-option__note">{advice.simpleOption.japaneseNote}</p>
@@ -59,15 +82,35 @@ export function CoachPanel({
       <div className="coach-option">
         <div className="coach-option__top">
           <span className="coach-option__label">自然な表現</span>
-          <button
-            type="button"
-            className="msg-audio-btn"
-            onClick={() => onSpeak(advice.naturalOption.english, speechRate)}
-            aria-label={`自然な表現を読み上げ: ${advice.naturalOption.english}`}
-          >
-            <VolumeIcon size={14} />
-            聞く
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            {onExplainSentence && (
+              <button
+                id="coach-tutor-natural"
+                type="button"
+                className="msg-audio-btn msg-tutor-btn"
+                onClick={() =>
+                  onExplainSentence({
+                    english: advice.naturalOption.english,
+                    japanese: advice.naturalOption.japaneseNote,
+                    tipJa: advice.explanation,
+                    contextJa: 'コーチモード・自然な表現',
+                  })
+                }
+              >
+                <HelpCircleIcon size={13} />
+                解説・質問
+              </button>
+            )}
+            <button
+              type="button"
+              className="msg-audio-btn"
+              onClick={() => onSpeak(advice.naturalOption.english, speechRate)}
+              aria-label={`自然な表現を読み上げ: ${advice.naturalOption.english}`}
+            >
+              <VolumeIcon size={14} />
+              聞く
+            </button>
+          </div>
         </div>
         <p className="coach-option__en">{advice.naturalOption.english}</p>
         <p className="coach-option__note">{advice.naturalOption.japaneseNote}</p>

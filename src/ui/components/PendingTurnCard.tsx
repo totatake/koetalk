@@ -1,9 +1,11 @@
 import type { PendingTurn } from '../../core/conversation/stateMachine';
+import type { SentenceTutorTarget } from '../../core/tutor/sentenceTutor';
 import type { GrammarFeedback } from '../../core/types';
 import {
   BookmarkIcon,
   CheckIcon,
   ChevronRightIcon,
+  HelpCircleIcon,
   MicIcon,
   RepeatIcon,
   VolumeIcon,
@@ -19,6 +21,7 @@ type PendingTurnCardProps = {
   onSaveFeedbackPhrase: (feedback: GrammarFeedback) => void;
   onAdvance: () => void;
   onReplayPrompt: () => void;
+  onExplainSentence?: (target: SentenceTutorTarget) => void;
 };
 
 const LANG_LABELS: Record<'en' | 'ja' | 'mixed', string> = {
@@ -36,6 +39,7 @@ export function PendingTurnCard({
   onSaveFeedbackPhrase,
   onAdvance,
   onReplayPrompt,
+  onExplainSentence,
 }: PendingTurnCardProps) {
   const { userMessage, attemptCount, previousPronunciationScore } = pendingTurn;
   const fb = userMessage.grammarFeedback;
@@ -110,7 +114,7 @@ export function PendingTurnCard({
             ) : (
               <span className="feedback-card__status--tip">より自然な言い換え</span>
             )}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
               {fb.naturalAlternative && (
                 <>
                   <button
@@ -133,6 +137,24 @@ export function PendingTurnCard({
                     0.75x
                   </button>
                 </>
+              )}
+              {fb.naturalAlternative && onExplainSentence && (
+                <button
+                  type="button"
+                  className="btn-text"
+                  style={{ fontSize: 11.5 }}
+                  onClick={() =>
+                    onExplainSentence({
+                      english: fb.naturalAlternative,
+                      tipJa: fb.explanationJa,
+                      userUtterance: fb.original,
+                      contextJa: 'ロールプレイ・反復フィードバック',
+                    })
+                  }
+                >
+                  <HelpCircleIcon size={13} />
+                  解説
+                </button>
               )}
               {!isAlreadySaved && fb.naturalAlternative && (
                 <button

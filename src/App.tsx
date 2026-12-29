@@ -3,6 +3,7 @@ import type { PronunciationHotspot } from './core/analytics/analytics';
 import { countDuePhrases } from './core/phrasebook/phrasebook';
 import type { Scenario } from './core/types';
 import { BottomNav, type NavTab } from './ui/components/BottomNav';
+import { SentenceTutorSheet } from './ui/components/SentenceTutorSheet';
 import { AppProvider } from './ui/context/AppContext';
 import { useApp } from './ui/context/appContextStore';
 import { CompressedSpeakingScreen } from './ui/screens/CompressedSpeakingScreen';
@@ -28,8 +29,13 @@ type ActiveView =
   | { kind: 'compressed_speaking' };
 
 function AppShell() {
-  const { phrases, isReady } = useApp();
+  const { phrases, isReady, tutorTarget, closeSentenceTutor } = useApp();
   const [view, setView] = useState<ActiveView>({ kind: 'tab', tab: 'home' });
+
+  const navigate = (next: ActiveView) => {
+    closeSentenceTutor();
+    setView(next);
+  };
 
   const dueCount = countDuePhrases(phrases);
 
@@ -54,29 +60,29 @@ function AppShell() {
       <div className="app-frame">
         {view.kind === 'tab' && view.tab === 'home' && (
           <HomeScreen
-            onStartWarmup={(scenario) => setView({ kind: 'warmup', scenario })}
-            onStartRoleplayDirect={(scenario) => setView({ kind: 'roleplay', scenario })}
-            onStartReview={() => setView({ kind: 'review' })}
-            onOpenSettings={() => setView({ kind: 'tab', tab: 'settings' })}
-            onStartQuickReaction={() => setView({ kind: 'quick_reaction' })}
-            onStartCompressedSpeaking={() => setView({ kind: 'compressed_speaking' })}
+            onStartWarmup={(scenario) => navigate({ kind: 'warmup', scenario })}
+            onStartRoleplayDirect={(scenario) => navigate({ kind: 'roleplay', scenario })}
+            onStartReview={() => navigate({ kind: 'review' })}
+            onOpenSettings={() => navigate({ kind: 'tab', tab: 'settings' })}
+            onStartQuickReaction={() => navigate({ kind: 'quick_reaction' })}
+            onStartCompressedSpeaking={() => navigate({ kind: 'compressed_speaking' })}
           />
         )}
 
         {view.kind === 'tab' && view.tab === 'phrases' && (
           <PhrasebookScreen
-            onStartReview={() => setView({ kind: 'review' })}
-            onStartRelay={() => setView({ kind: 'phrase_relay' })}
+            onStartReview={() => navigate({ kind: 'review' })}
+            onStartRelay={() => navigate({ kind: 'phrase_relay' })}
           />
         )}
 
         {view.kind === 'tab' && view.tab === 'history' && (
           <HistoryScreen
-            onStartReview={() => setView({ kind: 'review' })}
+            onStartReview={() => navigate({ kind: 'review' })}
             onStartPronunciationDrill={(hotspot) =>
-              setView({ kind: 'pronunciation_drill', hotspot })
+              navigate({ kind: 'pronunciation_drill', hotspot })
             }
-            onStartScenarioWarmup={(scenario) => setView({ kind: 'warmup', scenario })}
+            onStartScenarioWarmup={(scenario) => navigate({ kind: 'warmup', scenario })}
           />
         )}
 
@@ -85,50 +91,58 @@ function AppShell() {
         {view.kind === 'warmup' && (
           <WarmupScreen
             scenario={view.scenario}
-            onBack={() => setView({ kind: 'tab', tab: 'home' })}
-            onComplete={() => setView({ kind: 'roleplay', scenario: view.scenario })}
+            onBack={() => navigate({ kind: 'tab', tab: 'home' })}
+            onComplete={() => navigate({ kind: 'roleplay', scenario: view.scenario })}
           />
         )}
 
         {view.kind === 'roleplay' && (
           <RoleplayScreen
             scenario={view.scenario}
-            onExitHome={() => setView({ kind: 'tab', tab: 'home' })}
-            onGoToReview={() => setView({ kind: 'review' })}
+            onExitHome={() => navigate({ kind: 'tab', tab: 'home' })}
+            onGoToReview={() => navigate({ kind: 'review' })}
           />
         )}
 
         {view.kind === 'review' && (
           <ReviewScreen
-            onBack={() => setView({ kind: 'tab', tab: 'home' })}
-            onStartScenario={() => setView({ kind: 'tab', tab: 'home' })}
+            onBack={() => navigate({ kind: 'tab', tab: 'home' })}
+            onStartScenario={() => navigate({ kind: 'tab', tab: 'home' })}
           />
         )}
 
         {view.kind === 'pronunciation_drill' && (
           <PronunciationDrillScreen
             hotspot={view.hotspot}
-            onBack={() => setView({ kind: 'tab', tab: 'history' })}
+            onBack={() => navigate({ kind: 'tab', tab: 'history' })}
           />
         )}
 
         {view.kind === 'phrase_relay' && (
-          <PhraseRelayScreen onBack={() => setView({ kind: 'tab', tab: 'phrases' })} />
+          <PhraseRelayScreen onBack={() => navigate({ kind: 'tab', tab: 'phrases' })} />
         )}
 
         {view.kind === 'quick_reaction' && (
-          <QuickReactionScreen onBack={() => setView({ kind: 'tab', tab: 'home' })} />
+          <QuickReactionScreen onBack={() => navigate({ kind: 'tab', tab: 'home' })} />
         )}
 
         {view.kind === 'compressed_speaking' && (
-          <CompressedSpeakingScreen onBack={() => setView({ kind: 'tab', tab: 'home' })} />
+          <CompressedSpeakingScreen onBack={() => navigate({ kind: 'tab', tab: 'home' })} />
         )}
 
         {view.kind === 'tab' && (
           <BottomNav
             activeTab={view.tab}
             dueCount={dueCount}
-            onSelect={(tab) => setView({ kind: 'tab', tab })}
+            onSelect={(tab) => navigate({ kind: 'tab', tab })}
+          />
+        )}
+
+        {tutorTarget && (
+          <SentenceTutorSheet
+            key={`${tutorTarget.english}::${tutorTarget.contextJa ?? ''}`}
+            target={tutorTarget}
+            onClose={closeSentenceTutor}
           />
         )}
       </div>

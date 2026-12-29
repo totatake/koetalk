@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { calculateRetrievability, DAY_MS } from '../../core/phrasebook/fsrs';
 import { useApp } from '../context/appContextStore';
-import { BookOpenIcon, SparklesIcon, TrashIcon, VolumeIcon } from '../components/Icons';
+import {
+  BookOpenIcon,
+  HelpCircleIcon,
+  SparklesIcon,
+  TrashIcon,
+  VolumeIcon,
+} from '../components/Icons';
 
 type PhrasebookScreenProps = {
   onStartReview: () => void;
@@ -20,7 +26,8 @@ function formatNextDue(nextReviewAt: number, now: number): string {
 }
 
 export function PhrasebookScreen({ onStartReview, onStartRelay }: PhrasebookScreenProps) {
-  const { phrases, removePhrase, seedSamplePhrases, player, settings } = useApp();
+  const { phrases, removePhrase, seedSamplePhrases, player, settings, openSentenceTutor } =
+    useApp();
   const [filter, setFilter] = useState<PhraseFilter>('all');
   const [now] = useState(() => Date.now());
   const filtered = phrases.filter((item) => {
@@ -203,6 +210,27 @@ export function PhrasebookScreen({ onStartReview, onStartRelay }: PhrasebookScre
                 <p style={{ fontSize: 12, color: 'var(--ink-tertiary)', lineHeight: 1.45 }}>
                   {item.nuanceNote}
                 </p>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+                  <button
+                    type="button"
+                    data-phrase-tutor={item.id}
+                    className="msg-audio-btn msg-tutor-btn"
+                    onClick={() =>
+                      openSentenceTutor({
+                        english: item.english,
+                        japanese: item.japanese,
+                        tipJa: item.nuanceNote,
+                        scenarioId: item.scenarioId,
+                        scenarioTitleJa: item.scenarioTitleJa,
+                        contextJa: 'フレーズ帳',
+                      })
+                    }
+                  >
+                    <HelpCircleIcon size={13} />
+                    解説・質問
+                  </button>
+                </div>
               </article>
             );
           })}

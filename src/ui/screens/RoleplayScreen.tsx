@@ -23,6 +23,7 @@ import { buildAdaptiveContext } from '../../core/conversation/adaptiveContext';
 import { buildSessionSummary } from '../../core/conversation/sessionSummary';
 import { createPhraseFromExtracted } from '../../core/phrasebook/phrasebook';
 import { FILLER_CHIPS, formatReactionSeconds } from '../../core/spontaneity/metrics';
+import type { SentenceTutorTarget } from '../../core/tutor/sentenceTutor';
 import type { GrammarFeedback, Scenario, TurnInput } from '../../core/types';
 import type { RecordedAudio } from '../../ports/AudioRecorder';
 import { useApp } from '../context/appContextStore';
@@ -69,6 +70,7 @@ export function RoleplayScreen({
     addOrUpdatePhrase,
     saveCompletedSession,
     updateSettings,
+    openSentenceTutor,
   } = useApp();
 
   const [adaptiveContext] = useState(() => buildAdaptiveContext(phrases, sessions));
@@ -601,6 +603,18 @@ export function RoleplayScreen({
     }
   };
 
+  const handleOpenTutor = useCallback(
+    (target: SentenceTutorTarget) => {
+      stopHandsFree();
+      openSentenceTutor({
+        ...target,
+        scenarioId: scenario.id,
+        scenarioTitleJa: scenario.titleJa,
+      });
+    },
+    [openSentenceTutor, scenario.id, scenario.titleJa, stopHandsFree]
+  );
+
   const isCoach = state.phase === 'coach';
   const hasUserTurn = state.messages.some((msg) => msg.sender === 'user');
   const latestPromptMessage = state.messages[state.messages.length - 1];
@@ -827,6 +841,7 @@ export function RoleplayScreen({
               }}
               onSaveFeedbackPhrase={(fb) => void handleSaveFeedbackPhrase(fb)}
               onRetryFromMessage={handleRetryFromMessage}
+              onExplainSentence={handleOpenTutor}
               onToggleSubtitle={
                 msg.sender === 'ai'
                   ? () =>
@@ -852,6 +867,7 @@ export function RoleplayScreen({
             }}
             onSaveFeedbackPhrase={(fb) => void handleSaveFeedbackPhrase(fb)}
             onAdvance={handleAdvancePendingTurn}
+            onExplainSentence={handleOpenTutor}
             onReplayPrompt={() => {
               if (latestPromptMessage) {
                 handleSpeak(
@@ -974,6 +990,7 @@ export function RoleplayScreen({
             showQuickTry={!isLiveMode}
             onSpeak={(text, rate) => handleSpeak(text, 'en-US', rate)}
             onQuickTryPhrase={(english) => void handleTextSubmit(english)}
+            onExplainSentence={handleOpenTutor}
           />
         )}
 
@@ -1032,6 +1049,7 @@ export function RoleplayScreen({
               hints={state.suggestedResponses}
               speechRate={settings.speechRate}
               onPlayHint={(english, rate) => handleSpeak(english, 'en-US', rate)}
+              onExplainSentence={handleOpenTutor}
             />
           ))}
 

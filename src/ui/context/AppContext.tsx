@@ -22,6 +22,7 @@ import {
   type AiConversationClient,
 } from '../../core/gemini/client';
 import { getDriveScopeUrl, syncWithGoogleDrive } from '../../core/sync/driveSync';
+import type { SentenceTutorTarget } from '../../core/tutor/sentenceTutor';
 import { recordReviewOutcome, upsertPhrase } from '../../core/phrasebook/phrasebook';
 import { createSampleStarterPhrases } from '../../core/scenarios/scenarios';
 import {
@@ -52,6 +53,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<SessionRecord[]>([]);
   const [customScenarios, setCustomScenarios] = useState<Scenario[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [tutorTarget, setTutorTarget] = useState<SentenceTutorTarget | null>(null);
+
+  const openSentenceTutor = useCallback(
+    (target: SentenceTutorTarget) => {
+      adapters.player.stop();
+      setTutorTarget(target);
+    },
+    [adapters]
+  );
+
+  const closeSentenceTutor = useCallback(() => {
+    setTutorTarget(null);
+  }, []);
 
   const phrasesRef = useRef<PhraseItem[]>(phrases);
   const sessionsRef = useRef<SessionRecord[]>(sessions);
@@ -409,6 +423,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       localAiRuntime: adapters.localAiRuntime,
       speechRecognizer: adapters.speechRecognizer,
       getAiClient,
+      tutorTarget,
+      openSentenceTutor,
+      closeSentenceTutor,
       addOrUpdatePhrase,
       recordPhraseReview,
       removePhrase,
@@ -433,6 +450,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       providerLabel,
       adapters,
       getAiClient,
+      tutorTarget,
+      openSentenceTutor,
+      closeSentenceTutor,
       addOrUpdatePhrase,
       recordPhraseReview,
       removePhrase,

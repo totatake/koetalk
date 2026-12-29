@@ -12,7 +12,13 @@ import {
 } from '../../core/spontaneity/metrics';
 import type { PhraseItem, ReviewEvalResponse, ReviewRating, TurnInput } from '../../core/types';
 import { useApp } from '../context/appContextStore';
-import { CheckIcon, ChevronLeftIcon, SparklesIcon, VolumeIcon } from '../components/Icons';
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  HelpCircleIcon,
+  SparklesIcon,
+  VolumeIcon,
+} from '../components/Icons';
 import { PronunciationCard } from '../components/PronunciationCard';
 import { PushToTalkButton } from '../components/PushToTalkButton';
 
@@ -38,6 +44,7 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
     getAiClient,
     recordPhraseReview,
     updateSettings,
+    openSentenceTutor,
   } = useApp();
 
   // Freeze timestamp & queue on mount so FSRS updates don't reshuffle mid-session.
@@ -335,7 +342,7 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                 <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coach-ink)' }}>
                   お手本表現
                 </span>
-                <div style={{ display: 'flex', gap: 5 }}>
+                <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
                     className="msg-audio-btn"
@@ -350,6 +357,24 @@ export function ReviewScreen({ onBack, onStartScenario }: ReviewScreenProps) {
                     onClick={() => speak(currentPhrase.english, 0.75)}
                   >
                     0.75x
+                  </button>
+                  <button
+                    id="review-tutor-btn"
+                    type="button"
+                    className="msg-audio-btn msg-tutor-btn"
+                    onClick={() =>
+                      openSentenceTutor({
+                        english: currentPhrase.english,
+                        japanese: currentPhrase.japanese,
+                        tipJa: currentPhrase.nuanceNote,
+                        scenarioId: currentPhrase.scenarioId,
+                        scenarioTitleJa: currentPhrase.scenarioTitleJa,
+                        contextJa: '3分復習・お手本表現',
+                      })
+                    }
+                  >
+                    <HelpCircleIcon size={13} />
+                    解説・質問
                   </button>
                 </div>
               </div>

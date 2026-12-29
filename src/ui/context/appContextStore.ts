@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { BackupImportItem } from '../../core/backup/backup';
 import type { AiConversationClient } from '../../core/gemini/client';
+import type { SentenceTutorTarget } from '../../core/tutor/sentenceTutor';
 import type {
   AppSettings,
   PhraseItem,
@@ -39,6 +40,9 @@ export type AppContextValue = {
   localAiRuntime: LocalAiRuntime;
   speechRecognizer: SpeechRecognizer;
   getAiClient: () => AiConversationClient;
+  tutorTarget: SentenceTutorTarget | null;
+  openSentenceTutor: (target: SentenceTutorTarget) => void;
+  closeSentenceTutor: () => void;
   addOrUpdatePhrase: (phrase: PhraseItem) => Promise<{ saved: PhraseItem; isNew: boolean }>;
   recordPhraseReview: (
     phraseId: string,

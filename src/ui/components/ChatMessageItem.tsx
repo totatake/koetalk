@@ -1,5 +1,15 @@
+import type { SentenceTutorTarget } from '../../core/tutor/sentenceTutor';
 import type { ChatMessage, GrammarFeedback } from '../../core/types';
-import { BookmarkIcon, CheckIcon, EyeIcon, EyeOffIcon, MicIcon, RotateCcwIcon, VolumeIcon } from './Icons';
+import {
+  BookmarkIcon,
+  CheckIcon,
+  EyeIcon,
+  EyeOffIcon,
+  HelpCircleIcon,
+  MicIcon,
+  RotateCcwIcon,
+  VolumeIcon,
+} from './Icons';
 import { PronunciationCard } from './PronunciationCard';
 
 type ChatMessageItemProps = {
@@ -15,6 +25,7 @@ type ChatMessageItemProps = {
   onSaveFeedbackPhrase: (feedback: GrammarFeedback) => void;
   onRetryFromMessage?: (messageId: string) => void;
   onToggleSubtitle?: () => void;
+  onExplainSentence?: (target: SentenceTutorTarget) => void;
 };
 
 const LANG_LABELS: Record<'en' | 'ja' | 'mixed', string> = {
@@ -36,6 +47,7 @@ export function ChatMessageItem({
   onSaveFeedbackPhrase,
   onRetryFromMessage,
   onToggleSubtitle,
+  onExplainSentence,
 }: ChatMessageItemProps) {
 
   if (message.sender === 'user') {
@@ -95,7 +107,7 @@ export function ChatMessageItem({
               ) : (
                 <span className="feedback-card__status--tip">より自然な言い換え</span>
               )}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                 {fb.naturalAlternative && (
                   <button
                     type="button"
@@ -106,6 +118,24 @@ export function ChatMessageItem({
                   >
                     <VolumeIcon size={13} />
                     お手本
+                  </button>
+                )}
+                {fb.naturalAlternative && onExplainSentence && (
+                  <button
+                    type="button"
+                    className="btn-text"
+                    style={{ fontSize: 11.5 }}
+                    onClick={() =>
+                      onExplainSentence({
+                        english: fb.naturalAlternative,
+                        tipJa: fb.explanationJa,
+                        userUtterance: fb.original,
+                        contextJa: 'ロールプレイ・より自然な言い換え',
+                      })
+                    }
+                  >
+                    <HelpCircleIcon size={13} />
+                    解説
                   </button>
                 )}
                 {!isAlreadySaved && fb.naturalAlternative && (
@@ -209,6 +239,22 @@ export function ChatMessageItem({
               >
                 {isMasked ? <EyeIcon size={13} /> : <EyeOffIcon size={13} />}
                 {isMasked ? '英文を表示' : '英文を隠す'}
+              </button>
+            )}
+            {!isMasked && onExplainSentence && (
+              <button
+                type="button"
+                className="msg-audio-btn msg-tutor-btn"
+                onClick={() =>
+                  onExplainSentence({
+                    english: message.text,
+                    japanese: message.japaneseTranslation,
+                    contextJa: 'ロールプレイ・相手のセリフ',
+                  })
+                }
+              >
+                <HelpCircleIcon size={13} />
+                解説・質問
               </button>
             )}
           </div>
