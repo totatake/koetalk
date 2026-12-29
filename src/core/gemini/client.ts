@@ -13,6 +13,20 @@ import type {
   TurnInput,
 } from '../types';
 import {
+  buildAskSentenceSystemInstruction,
+  buildAskSentenceUserPrompt,
+  buildExplainSentenceSystemInstruction,
+  buildExplainSentenceUserPrompt,
+  normalizeSentenceExplanation,
+  normalizeSentenceQuestionAnswer,
+  SENTENCE_EXPLANATION_SCHEMA,
+  SENTENCE_QA_SCHEMA,
+  type AskSentenceQuestionParams,
+  type ExplainSentenceParams,
+  type SentenceExplanation,
+  type SentenceQuestionAnswer,
+} from '../tutor/sentenceTutor';
+import {
   buildLocalQuickReactionSummary,
   buildQuickReactionDigest,
   buildQuickReactionEvalSystemInstruction,
@@ -84,6 +98,8 @@ export interface AiConversationClient {
   generateScenario?(params: GenerateScenarioParams): Promise<Scenario>;
   generateLearningInsights?(params: GenerateLearningInsightsParams): Promise<LearningInsightsResult>;
   evaluateQuickReactions?(params: EvaluateQuickReactionsParams): Promise<QuickReactionSummaryResult>;
+  explainSentence?(params: ExplainSentenceParams): Promise<SentenceExplanation>;
+  askSentenceQuestion?(params: AskSentenceQuestionParams): Promise<SentenceQuestionAnswer>;
 }
 
 const SUPPORTED_AUDIO_MIMES = new Set([
@@ -287,6 +303,26 @@ export class GeminiClient implements AiConversationClient {
       QUICK_REACTION_EVAL_SCHEMA
     );
     return normalizeQuickReactionSummary(parsed, params.attempts, 'ai');
+  }
+
+  async explainSentence(params: ExplainSentenceParams): Promise<SentenceExplanation> {
+    const parsed = await this.requestStructured<Record<string, unknown>>(
+      buildExplainSentenceSystemInstruction(),
+      [{ role: 'user', parts: [{ text: buildExplainSentenceUserPrompt(params.target) }] }],
+      SENTENCE_EXPLANATION_SCHEMA
+    );
+    return normalizeSentenceExplanation(parsed, params.target, 'ai');
+  }
+
+  async askSentenceQuestion(
+    params: AskSentenceQuestionParams
+  ): Promise<SentenceQuestionAnswer> {
+    const parsed = await this.requestStructured<Record<string, unknown>>(
+      buildAskSentenceSystemInstruction(),
+      [{ role: 'user', parts: [{ text: buildAskSentenceUserPrompt(params) }] }],
+      SENTENCE_QA_SCHEMA
+    );
+    return normalizeSentenceQuestionAnswer(parsed, params, 'ai');
   }
 
   private buildInputParts(

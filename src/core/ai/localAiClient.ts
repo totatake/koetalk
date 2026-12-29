@@ -12,6 +12,22 @@ import {
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
 import {
+  buildAskSentenceJsonInstruction,
+  buildAskSentenceSystemInstruction,
+  buildAskSentenceUserPrompt,
+  buildExplainSentenceJsonInstruction,
+  buildExplainSentenceSystemInstruction,
+  buildExplainSentenceUserPrompt,
+  buildLocalSentenceExplanation,
+  buildLocalSentenceQuestionAnswer,
+  normalizeSentenceExplanation,
+  normalizeSentenceQuestionAnswer,
+  type AskSentenceQuestionParams,
+  type ExplainSentenceParams,
+  type SentenceExplanation,
+  type SentenceQuestionAnswer,
+} from '../tutor/sentenceTutor';
+import {
   buildLocalQuickReactionSummary,
   buildQuickReactionDigest,
   buildQuickReactionEvalJsonInstruction,
@@ -453,5 +469,41 @@ export class LocalAiClient implements AiConversationClient {
       }
     }
     return buildLocalQuickReactionSummary(params.attempts);
+  }
+
+  async explainSentence(params: ExplainSentenceParams): Promise<SentenceExplanation> {
+    if (this.runtime) {
+      const systemText = [
+        buildExplainSentenceSystemInstruction(),
+        buildExplainSentenceJsonInstruction(),
+      ].join('\n\n');
+      const parsed = await this.tryRuntimePrompt<Record<string, unknown>>(
+        systemText,
+        buildExplainSentenceUserPrompt(params.target)
+      );
+      if (parsed) {
+        return normalizeSentenceExplanation(parsed, params.target, 'ai');
+      }
+    }
+    return buildLocalSentenceExplanation(params.target);
+  }
+
+  async askSentenceQuestion(
+    params: AskSentenceQuestionParams
+  ): Promise<SentenceQuestionAnswer> {
+    if (this.runtime) {
+      const systemText = [
+        buildAskSentenceSystemInstruction(),
+        buildAskSentenceJsonInstruction(),
+      ].join('\n\n');
+      const parsed = await this.tryRuntimePrompt<Record<string, unknown>>(
+        systemText,
+        buildAskSentenceUserPrompt(params)
+      );
+      if (parsed) {
+        return normalizeSentenceQuestionAnswer(parsed, params, 'ai');
+      }
+    }
+    return buildLocalSentenceQuestionAnswer(params);
   }
 }

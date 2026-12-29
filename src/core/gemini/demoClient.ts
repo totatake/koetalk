@@ -6,6 +6,14 @@ import type {
   SuggestedResponse,
 } from '../types';
 import {
+  buildLocalSentenceExplanation,
+  buildLocalSentenceQuestionAnswer,
+  type AskSentenceQuestionParams,
+  type ExplainSentenceParams,
+  type SentenceExplanation,
+  type SentenceQuestionAnswer,
+} from '../tutor/sentenceTutor';
+import {
   buildLocalQuickReactionSummary,
   type EvaluateQuickReactionsParams,
   type QuickReactionSummaryResult,
@@ -494,5 +502,15 @@ export class DemoConversationClient implements AiConversationClient {
     params: EvaluateQuickReactionsParams
   ): Promise<QuickReactionSummaryResult> {
     return buildLocalQuickReactionSummary(params.attempts);
+  }
+
+  async explainSentence(params: ExplainSentenceParams): Promise<SentenceExplanation> {
+    return buildLocalSentenceExplanation(params.target);
+  }
+
+  async askSentenceQuestion(
+    params: AskSentenceQuestionParams
+  ): Promise<SentenceQuestionAnswer> {
+    return buildLocalSentenceQuestionAnswer(params);
   }
 }

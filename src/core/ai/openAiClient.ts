@@ -13,6 +13,20 @@ import {
 } from '../gemini/prompts';
 import { compareSpokenWords } from '../pronunciation/wordMatch';
 import {
+  buildAskSentenceJsonInstruction,
+  buildAskSentenceSystemInstruction,
+  buildAskSentenceUserPrompt,
+  buildExplainSentenceJsonInstruction,
+  buildExplainSentenceSystemInstruction,
+  buildExplainSentenceUserPrompt,
+  normalizeSentenceExplanation,
+  normalizeSentenceQuestionAnswer,
+  type AskSentenceQuestionParams,
+  type ExplainSentenceParams,
+  type SentenceExplanation,
+  type SentenceQuestionAnswer,
+} from '../tutor/sentenceTutor';
+import {
   buildLocalQuickReactionSummary,
   buildQuickReactionDigest,
   buildQuickReactionEvalJsonInstruction,
@@ -287,6 +301,34 @@ export class OpenAiCompatibleClient implements AiConversationClient {
     ]);
     const parsed = extractJsonObject<Record<string, unknown>>(rawText);
     return normalizeQuickReactionSummary(parsed, params.attempts, 'ai');
+  }
+
+  async explainSentence(params: ExplainSentenceParams): Promise<SentenceExplanation> {
+    const systemText = [
+      buildExplainSentenceSystemInstruction(),
+      buildExplainSentenceJsonInstruction(),
+    ].join('\n\n');
+    const rawText = await this.requestChatCompletion([
+      { role: 'system', content: systemText },
+      { role: 'user', content: buildExplainSentenceUserPrompt(params.target) },
+    ]);
+    const parsed = extractJsonObject<Record<string, unknown>>(rawText);
+    return normalizeSentenceExplanation(parsed, params.target, 'ai');
+  }
+
+  async askSentenceQuestion(
+    params: AskSentenceQuestionParams
+  ): Promise<SentenceQuestionAnswer> {
+    const systemText = [
+      buildAskSentenceSystemInstruction(),
+      buildAskSentenceJsonInstruction(),
+    ].join('\n\n');
+    const rawText = await this.requestChatCompletion([
+      { role: 'system', content: systemText },
+      { role: 'user', content: buildAskSentenceUserPrompt(params) },
+    ]);
+    const parsed = extractJsonObject<Record<string, unknown>>(rawText);
+    return normalizeSentenceQuestionAnswer(parsed, params, 'ai');
   }
 
   private async buildUserContent(
