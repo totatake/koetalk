@@ -65,8 +65,10 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
     localAiRuntime,
     updateSettings,
     exportBackupJson,
+    restoreBackupData,
     importBackupData,
     syncWithDrive,
+    overwriteDriveWithLocal,
     clearLocalStudyData,
   } = useApp();
 
@@ -144,10 +146,16 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
     null
   );
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmDriveOverwrite, setConfirmDriveOverwrite] = useState(false);
+  const [pendingRestore, setPendingRestore] = useState<{
+    fileName: string;
+    item: BackupImportItem;
+  } | null>(null);
   const [applyImportedPreferences, setApplyImportedPreferences] = useState(false);
   const [ttsPreviewBusy, setTtsPreviewBusy] = useState<'browser' | 'ai' | null>(null);
   const ttsPreviewSeqRef = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const restoreFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handlePreviewTts = (kind: 'browser' | 'ai') => {
     const seq = ++ttsPreviewSeqRef.current;
@@ -183,18 +191,53 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
     }
     setDriveSyncing(true);
     setDriveFeedback(null);
+    setConfirmDriveOverwrite(false);
     try {
       const res = await syncWithDrive();
+      const totalDeleted =
+        res.deletedPhrases + res.deletedSessions + res.deletedCustomScenarios;
+      const deletedPart = totalDeleted > 0 ? `・削除反映 ${totalDeleted}件` : '';
       setDriveFeedback({
         ok: true,
         message: res.createdRemote
           ? 'Google Driveに初回同期ファイルを作成しました（APIキー除外）。'
-          : `同期完了：フレーズ +${res.addedPhrases}件（更新${res.updatedPhrases}件）・履歴 +${res.addedSessions}件`,
+          : `同期完了：フレーズ +${res.addedPhrases}件（更新${res.updatedPhrases}件）・履歴 +${res.addedSessions}件${deletedPart}`,
       });
     } catch (err) {
       setDriveFeedback({
         ok: false,
         message: err instanceof Error ? err.message : 'Google Drive同期に失敗しました。',
+      });
+    } finally {
+      setDriveSyncing(false);
+    }
+  };
+
+  const handleConfirmDriveOverwrite = async () => {
+    const cleaned = driveClientIdDraft.trim();
+    if (!cleaned) {
+      setDriveFeedback({ ok: false, message: '先にGoogle OAuthクライアントIDを入力してください。' });
+      setConfirmDriveOverwrite(false);
+      return;
+    }
+    if (cleaned !== settings.googleDriveClientId) {
+      await updateSettings({ googleDriveClientId: cleaned });
+    }
+    setDriveSyncing(true);
+    setDriveFeedback(null);
+    setConfirmDriveOverwrite(false);
+    try {
+      const res = await overwriteDriveWithLocal();
+      setDriveFeedback({
+        ok: true,
+        message: res.createdRemote
+          ? `Google Driveにこの端末の内容で新規作成しました（フレーズ ${phrases.length}件・履歴 ${sessions.length}件・自作 ${customScenarios.length}件、APIキー除外）。`
+          : `Google Driveをこの端末の内容で上書きしました（フレーズ ${phrases.length}件・履歴 ${sessions.length}件・自作 ${customScenarios.length}件、APIキー除外）。`,
+      });
+    } catch (err) {
+      setDriveFeedback({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Google Driveの上書きに失敗しました。',
       });
     } finally {
       setDriveSyncing(false);
@@ -331,6 +374,54 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
     }
   };
 
+  const handleRestoreFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setBackupFeedback(null);
+    setPendingRestore(null);
+    try {
+      const text = await file.text();
+      const parsed = parseBackupJson(text);
+      if (!parsed.ok) {
+        setBackupFeedback({ ok: false, message: `${file.name}: ${parsed.error}` });
+        return;
+      }
+      setPendingRestore({
+        fileName: file.name,
+        item: {
+          data: parsed.data,
+          explicitPreferences: parsed.explicitPreferences,
+        },
+      });
+    } catch {
+      setBackupFeedback({ ok: false, message: 'バックアップファイルの読み込みに失敗しました。' });
+    }
+  };
+
+  const handleConfirmRestore = async () => {
+    if (!pendingRestore) return;
+    const target = pendingRestore;
+    setPendingRestore(null);
+    try {
+      const summary = await restoreBackupData(target.item, {
+        applyPreferences: applyImportedPreferences,
+      });
+      const prefNote = summary.appliedPreferences
+        ? '記載のある設定項目を反映しました（APIキー等は維持）。'
+        : '現在の端末設定とAPIキーは維持しました。';
+      setBackupFeedback({
+        ok: true,
+        message: `復元完了：フレーズ ${summary.phrasesCount}件・会話履歴 ${summary.sessionsCount}件・自作シナリオ ${summary.customScenariosCount}件へ置き換えました。${prefNote}`,
+      });
+    } catch {
+      setBackupFeedback({
+        ok: false,
+        message: 'バックアップからの復元に失敗しました。',
+      });
+    }
+  };
+
   const handleImportFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
@@ -366,10 +457,13 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
       const summary = await importBackupData(validItems, {
         applyPreferences: applyImportedPreferences,
       });
+      const totalDeleted =
+        summary.deletedPhrases + summary.deletedSessions + summary.deletedCustomScenarios;
       const parts = [
         `フレーズ +${summary.addedPhrases}件${summary.updatedPhrases > 0 ? `（重複統合 ${summary.updatedPhrases}件）` : ''}`,
         `会話履歴 +${summary.addedSessions}件`,
         `自作シナリオ +${summary.addedCustomScenarios}件`,
+        ...(totalDeleted > 0 ? [`削除反映 ${totalDeleted}件`] : []),
       ];
       const prefNote = summary.appliedPreferences
         ? '記載のある設定項目を反映しました（APIキー等は維持）。'
@@ -875,9 +969,9 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
         </section>
       )}
 
-      {/* Local Data Backup / Restore */}
-      <section className="settings-group" aria-label="ローカルデータ管理">
-        <h2 className="settings-group__title">ローカルデータ管理（端末内保存）</h2>
+      {/* Backup (Save / Restore) & Local Merge */}
+      <section className="settings-group" aria-label="バックアップ保存とリストア">
+        <h2 className="settings-group__title">バックアップ（保存・リストア）</h2>
 
         <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
           フレーズ帳 <strong>{phrases.length}</strong> 件 · 会話履歴 <strong>{sessions.length}</strong> 件 · 自作シナリオ{' '}
@@ -892,9 +986,76 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
             style={{ width: '100%' }}
             onClick={handleExportBackup}
           >
-            JSONでバックアップ書き出し
+            バックアップを保存（JSON書き出し）
           </button>
 
+          <input
+            ref={restoreFileInputRef}
+            id="restore-backup-file"
+            type="file"
+            accept="application/json,.json"
+            style={{ display: 'none' }}
+            onChange={(e) => void handleRestoreFileChange(e)}
+          />
+          <button
+            id="restore-backup-btn"
+            type="button"
+            className="btn-secondary"
+            style={{ width: '100%' }}
+            onClick={() => restoreFileInputRef.current?.click()}
+          >
+            バックアップから復元（リストア）
+          </button>
+        </div>
+
+        {pendingRestore && (
+          <div id="restore-confirm-box" className="alert-box alert-box--warn" role="alertdialog" aria-label="リストア確認">
+            <p style={{ fontWeight: 700, margin: '0 0 4px' }}>
+              このバックアップで端末データを置き換えますか？
+            </p>
+            <p style={{ margin: '0 0 8px', fontSize: 12 }}>
+              ファイル: <strong>{pendingRestore.fileName}</strong>
+              <br />
+              書き出し日時: {new Date(pendingRestore.item.data.exportedAt).toLocaleString('ja-JP')}
+              <br />
+              内容: フレーズ <strong>{pendingRestore.item.data.phrases.length}</strong> 件・会話履歴{' '}
+              <strong>{pendingRestore.item.data.sessions.length}</strong> 件・自作シナリオ{' '}
+              <strong>{pendingRestore.item.data.customScenarios?.length ?? 0}</strong> 件
+              <br />
+              ※復元時は削除記録をリセットして復元時刻を付けるため、直後にDrive同期しても再び消えません（APIキー等は維持）。
+            </p>
+            <div className="review-btn-pair">
+              <button
+                id="restore-cancel-btn"
+                type="button"
+                className="btn-secondary"
+                onClick={() => setPendingRestore(null)}
+              >
+                キャンセル
+              </button>
+              <button
+                id="restore-confirm-btn"
+                type="button"
+                className="btn-primary"
+                onClick={() => void handleConfirmRestore()}
+              >
+                この内容で復元する
+              </button>
+            </div>
+          </div>
+        )}
+
+        <ToggleRow
+          id="import-apply-preferences"
+          label="復元・マージ時に設定（音声・表示等）も反映する"
+          checked={applyImportedPreferences}
+          onChange={setApplyImportedPreferences}
+        />
+
+        <div style={{ paddingTop: 10, borderTop: '1px solid var(--line-soft)' }} className="stack-sm">
+          <span className="field-label" style={{ margin: 0 }}>
+            複数JSONのマージ取り込み（統合用）
+          </span>
           <input
             ref={fileInputRef}
             id="import-backup-file"
@@ -911,20 +1072,12 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
             style={{ width: '100%' }}
             onClick={() => fileInputRef.current?.click()}
           >
-            バックアップJSONを取り込み・マージ（複数選択可）
+            複数JSONをマージ取り込み（削除反映・複数選択可）
           </button>
+          <p className="field-helper" style={{ margin: 0 }}>
+            ※「リストア」は選んだ1ファイルの内容へ丸ごと戻す（誤削除の救出含む）操作、「マージ」は別端末・旧バージョンのJSONを重複排除＆削除記録反映で統合する操作です。
+          </p>
         </div>
-
-        <ToggleRow
-          id="import-apply-preferences"
-          label="取り込み時に設定（音声・表示等）も反映する"
-          checked={applyImportedPreferences}
-          onChange={setApplyImportedPreferences}
-        />
-
-        <p className="field-helper" style={{ marginTop: 0 }}>
-          ※別端末や旧バージョンのJSONも複数まとめて選択して安全にマージできます。重複フレーズは復習記録が新しい方を優先統合し、APIキーはファイルに含まれず端末内の値を維持します（OFFのままなら現在の端末設定も維持）。
-        </p>
 
         {backupFeedback && (
           <div
@@ -937,17 +1090,22 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
 
         <div style={{ paddingTop: 6, borderTop: '1px solid var(--line-soft)' }}>
           {!confirmClear ? (
-            <button
-              id="clear-local-data-btn"
-              type="button"
-              className="btn-text"
-              style={{ color: 'var(--ink-tertiary)' }}
-              disabled={phrases.length === 0 && sessions.length === 0 && customScenarios.length === 0}
-              onClick={() => setConfirmClear(true)}
-            >
-              <TrashIcon size={14} />
-              フレーズ帳・会話履歴をすべて削除
-            </button>
+            <>
+              <button
+                id="clear-local-data-btn"
+                type="button"
+                className="btn-text"
+                style={{ color: 'var(--ink-tertiary)' }}
+                disabled={phrases.length === 0 && sessions.length === 0 && customScenarios.length === 0}
+                onClick={() => setConfirmClear(true)}
+              >
+                <TrashIcon size={14} />
+                フレーズ帳・会話履歴をすべて削除
+              </button>
+              <p className="field-helper" style={{ margin: '2px 0 0' }}>
+                ※この端末の初期化のみ（Google Drive 側へ削除は伝播しません）。
+              </p>
+            </>
           ) : (
             <div className="review-btn-pair">
               <button
@@ -972,12 +1130,12 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
         </div>
       </section>
 
-      {/* Google Drive Sync (Local-First) */}
+      {/* Google Drive Sync (Local-First + Tombstones) */}
       <section className="settings-group" aria-label="Google Drive同期">
-        <h2 className="settings-group__title">Google Drive 同期（ローカル優先）</h2>
+        <h2 className="settings-group__title">Google Drive 同期（双方向マージ・削除反映）</h2>
 
         <p style={{ fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
-          普段の読み書きは高速なローカル保存（IndexedDB）のまま、必要なときだけ自分のGoogle Driveと差分マージ同期します。
+          普段の読み書きは高速なローカル保存（IndexedDB）のまま、必要なときだけGoogle Driveと差分マージ同期します。ゴミ箱ボタンで個別に削除した項目は同期時に相手側からも削除され、復活しません（端末初期化の全削除はDriveへ伝播しません）。
           {settings.lastDriveSyncAt && (
             <>
               <br />
@@ -1064,6 +1222,53 @@ export function SettingsScreen({ onOpenMaintenance }: SettingsScreenProps) {
           <p className="field-helper" style={{ marginTop: 4 }}>
             ※各APIキー・アクセストークン・生音声はGoogle Driveへ一切送信されません。
           </p>
+        </details>
+
+        <details id="drive-advanced-details" className="settings-details">
+          <summary>高度な同期オプション（この端末でDriveを上書き）</summary>
+          <div className="stack-sm" style={{ marginTop: 8 }}>
+            <p className="field-helper" style={{ margin: 0 }}>
+              バックアップから過去時点へリストアした後など、Google Drive 上の同期ファイルもこの端末の内容で丸ごと置き換えたい場合のみ使用します（通常は上の「今すぐ同期」を使ってください）。
+            </p>
+            {!confirmDriveOverwrite ? (
+              <button
+                id="drive-overwrite-btn"
+                type="button"
+                className="btn-secondary"
+                style={{ width: '100%' }}
+                disabled={driveSyncing || !driveClientIdDraft.trim()}
+                onClick={() => setConfirmDriveOverwrite(true)}
+              >
+                この端末の内容でDriveを上書き
+              </button>
+            ) : (
+              <div className="alert-box alert-box--warn stack-sm" role="alertdialog" aria-label="Drive上書き確認">
+                <p style={{ margin: 0, fontWeight: 700, fontSize: 12.5 }}>
+                  Google Drive の内容を、この端末（フレーズ {phrases.length}件・履歴 {sessions.length}件・自作 {customScenarios.length}件）で上書きしますか？
+                </p>
+                <div className="review-btn-pair">
+                  <button
+                    id="drive-overwrite-cancel"
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setConfirmDriveOverwrite(false)}
+                  >
+                    キャンセル
+                  </button>
+                  <button
+                    id="drive-overwrite-confirm"
+                    type="button"
+                    className="btn-primary"
+                    style={{ background: 'var(--danger-ink)' }}
+                    disabled={driveSyncing || !driveClientIdDraft.trim()}
+                    onClick={() => void handleConfirmDriveOverwrite()}
+                  >
+                    本当にDriveを上書きする
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </details>
       </section>
 

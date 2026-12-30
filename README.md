@@ -4,7 +4,7 @@
 将来的に React Native（Expo）へ移行するときも、ビジネスロジック（`src/core/`）とポート契約（`src/ports/`）をそのまま再利用できます。
 
 - **ライブアプリ**: https://totatake.github.io/lingopace/ （旧名: KoeTalk）
-- **現在バージョン**: `v0.22.1`（Service Worker キャッシュ `v26`）
+- **現在バージョン**: `v0.23.0`（Service Worker キャッシュ `v27`）
 - **使い方ガイド**: **[ユーザーマニュアル（docs/user-manual.md）](./docs/user-manual.md)**
 
 ---
@@ -37,8 +37,8 @@
 ## プライバシー・ローカルファースト設計
 
 - **データはすべて端末内保存**: フレーズ帳・会話履歴・自作シナリオ・設定（API キー含む）は端末の **IndexedDB**（`koetalk_db`・旧名互換維持）のみに保存します。バックエンド DB や外部トラッキングは一切使用しません。
-- **異環境・異バージョン対応のバックアップ JSON マージ**: 設定画面から複数ファイルをまとめて選択し、重複排除・復習履歴優先統合で安全にマージできます（既定では現在の端末設定を維持、旧 `koetalk-backup` 形式も互換）。
-- **秘匿情報の完全除外**: すべての API キー・Google Drive クライアント ID・最終同期時刻・生音声データはバックアップ JSON および Google Drive 同期（`drive.appdata` / `drive.file`、手動双方向マージ）に一切含まれません。
+- **バックアップ（保存・リストア）とマージ同期の明確な分離**: スナップショットを丸ごと置き換え復元する **リストア**（2 段階確認・プレビュー付き）と、削除記録（軽量トゥームストーン）を反映して統合する **Google Drive 双方向同期／複数 JSON マージ** を分けて提供します（旧 `koetalk-backup` 形式互換・端末初期化時の全削除は Drive へ非伝播）。
+- **秘匿情報の完全除外**: すべての API キー・Google Drive クライアント ID・最終同期時刻・生音声データはバックアップ JSON および Google Drive 同期（`drive.appdata` / `drive.file`、詳細内に確認付き Drive 上書きあり）に一切含まれません。
 - **BYOK（Bring Your Own Key）**: ご自身の API キーを端末内に入力して利用する方式です。キーをコードやリポジトリに含める必要はありません。
 
 ---
@@ -49,7 +49,7 @@
 - [要件定義書（docs/requirements.md）](./docs/requirements.md) — 機能要件（FR-01〜12）・非機能要件（NFR-01〜06）
 - [アーキテクチャ設計書（docs/architecture.md）](./docs/architecture.md) — Ports & Adapters 構成・データフロー・永続化・PWA 戦略
 - [ADR 一覧（docs/adr/README.md）](./docs/adr/README.md) — 設計判断の記録（ADR-0001〜0007）
-- [ロードマップ（ROADMAP.md）](./ROADMAP.md) — Phase 1〜9 の構成と引き算の原則
+- [ロードマップ（ROADMAP.md）](./ROADMAP.md) — Phase 1〜10 の構成と引き算の原則
 - [変更履歴（CHANGELOG.md）](./CHANGELOG.md) — リリース履歴
 
 ---
@@ -68,7 +68,7 @@ src/
 │   ├── ai/                # マルチプロバイダ・TTS（PCM16→WAV/LRU）・正規化・STT ユーティリティ
 │   ├── analytics/         # 学習統計（ヒートマップ・苦手発音）・月間カレンダー・学習提案生成
 │   ├── audio/             # ハンズフリー VAD 無音検知ステートマシン
-│   ├── backup/            # JSON バックアップ生成・検証・異バージョン複数ファイルマージ
+│   ├── backup/            # JSON 保存/リストア・異バージョン複数ファイルマージ・削除トゥームストーン（tombstones.ts）
 │   ├── conversation/      # ステートマシン（巻き戻し・反復）・ミッション＆反応速度まとめ・自動循環
 │   ├── gemini/            # Gemini REST クライアント・プロンプト・JSON スキーマ・デモ実装
 │   ├── maintenance/       # 保存フレーズ・自作シーンの選択式 AI 表現校正ロジック
@@ -76,7 +76,7 @@ src/
 │   ├── pronunciation/     # 音読単語一致判定・苦手発音トップ 5 専用ドリル生成
 │   ├── scenarios/         # 既製 19 シナリオ・1 行シナリオ生成・パターン反復・履歴ベースおすすめ
 │   ├── spontaneity/       # 反応速度指標・即答リレー・英語 3 秒リアクション・45→30→20 秒圧縮トーク
-│   ├── sync/              # Google Drive ローカル優先双方向マージ同期
+│   ├── sync/              # Google Drive 双方向マージ（削除伝播）・上書きアップロード
 │   ├── tutor/             # オンデマンド解説（チャンク/文法/ニュアンス）・文脈付き AI 質問コア
 │   ├── types.ts           # 共通データ型・DEFAULT_SETTINGS
 │   ├── version.ts         # アプリバージョン・SW キャッシュバージョン定義

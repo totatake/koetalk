@@ -23,8 +23,18 @@ export type BackupImportSummary = {
   updatedPhrases: number;
   addedSessions: number;
   addedCustomScenarios: number;
+  deletedPhrases: number;
+  deletedSessions: number;
+  deletedCustomScenarios: number;
   appliedPreferences: boolean;
   fileCount: number;
+};
+
+export type BackupRestoreSummary = {
+  phrasesCount: number;
+  sessionsCount: number;
+  customScenariosCount: number;
+  appliedPreferences: boolean;
 };
 
 export type AppContextValue = {
@@ -57,6 +67,10 @@ export type AppContextValue = {
   removeCustomScenario: (id: string) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   exportBackupJson: () => string;
+  restoreBackupData: (
+    backup: BackupImportItem,
+    options?: BackupImportOptions
+  ) => Promise<BackupRestoreSummary>;
   importBackupData: (
     backups: BackupImportItem | BackupImportItem[],
     options?: BackupImportOptions
@@ -65,6 +79,13 @@ export type AppContextValue = {
     addedPhrases: number;
     updatedPhrases: number;
     addedSessions: number;
+    deletedPhrases: number;
+    deletedSessions: number;
+    deletedCustomScenarios: number;
+    createdRemote: boolean;
+    syncedAt: string;
+  }>;
+  overwriteDriveWithLocal: () => Promise<{
     createdRemote: boolean;
     syncedAt: string;
   }>;
