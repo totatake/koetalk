@@ -1,7 +1,16 @@
 import { isValidFsrsCard } from '../phrasebook/fsrs';
+import {
+  applyTombstonesToEntities,
+  createEmptyTombstones,
+  hasAnyTombstones,
+  mergeTombstones,
+  normalizeTombstones,
+  pruneTombstones,
+} from './tombstones';
 import type {
   AppSettings,
   ChatMessage,
+  DeletionTombstones,
   DifficultyLevel,
   PhraseItem,
   Scenario,
@@ -34,6 +43,7 @@ export type LingoPaceBackupV1 = {
   phrases: PhraseItem[];
   sessions: SessionRecord[];
   customScenarios?: Scenario[];
+  tombstones?: DeletionTombstones;
   preferences: BackupPreferences;
 };
 
@@ -231,6 +241,9 @@ function normalizePhrase(raw: unknown, fallbackTime: number): PhraseItem | null 
     ...(typeof raw.createdByModel === 'string' && raw.createdByModel.trim()
       ? { createdByModel: raw.createdByModel.trim() }
       : {}),
+    ...(typeof raw.restoredAt === 'number' && Number.isFinite(raw.restoredAt) && raw.restoredAt > 0
+      ? { restoredAt: raw.restoredAt }
+      : {}),
   };
 }
 
@@ -310,6 +323,9 @@ function normalizeSession(raw: unknown, fallbackTime: number): SessionRecord | n
     userTurnCount: Math.max(0, Math.floor(asFiniteNumber(raw.userTurnCount, 0))),
     coachHelpCount: Math.max(0, Math.floor(asFiniteNumber(raw.coachHelpCount, 0))),
     savedPhraseCount: Math.max(0, Math.floor(asFiniteNumber(raw.savedPhraseCount, 0))),
+    ...(typeof raw.restoredAt === 'number' && Number.isFinite(raw.restoredAt) && raw.restoredAt > 0
+      ? { restoredAt: raw.restoredAt }
+      : {}),
   };
 }
 
@@ -393,6 +409,9 @@ function normalizeCustomScenario(raw: unknown, fallbackTime: number): Scenario |
     ...(typeof raw.polishedByModel === 'string' && raw.polishedByModel.trim()
       ? { polishedByModel: raw.polishedByModel.trim() }
       : {}),
+    ...(typeof raw.restoredAt === 'number' && Number.isFinite(raw.restoredAt) && raw.restoredAt > 0
+      ? { restoredAt: raw.restoredAt }
+      : {}),
   };
 }
 
@@ -401,6 +420,7 @@ export function createBackupPayload(
     phrases: PhraseItem[];
     sessions: SessionRecord[];
     customScenarios?: Scenario[];
+    tombstones?: DeletionTombstones;
     settings: AppSettings;
   },
   now = new Date()
@@ -421,6 +441,10 @@ export function createBackupPayload(
   void _omitDriveClientId;
   void _omitLastDriveSync;
 
+  const prunedTombstones = data.tombstones
+    ? pruneTombstones(data.tombstones, now.getTime())
+    : undefined;
+
   return {
     schema: CURRENT_BACKUP_SCHEMA,
     version: 1,
@@ -429,6 +453,9 @@ export function createBackupPayload(
     phrases: data.phrases,
     sessions: data.sessions,
     ...(data.customScenarios ? { customScenarios: data.customScenarios } : {}),
+    ...(prunedTombstones && hasAnyTombstones(prunedTombstones)
+      ? { tombstones: prunedTombstones }
+      : {}),
     preferences: {
       aiProvider: safePreferences.aiProvider,
       geminiModel: safePreferences.geminiModel,
@@ -461,6 +488,7 @@ export function serializeBackup(
     phrases: PhraseItem[];
     sessions: SessionRecord[];
     customScenarios?: Scenario[];
+    tombstones?: DeletionTombstones;
     settings: AppSettings;
   },
   now = new Date()
@@ -523,6 +551,7 @@ export function parseBackupJson(rawText: string): ParsedBackupResult {
         .map((item) => normalizeCustomScenario(item, fallbackTime))
         .filter((item): item is Scenario => item !== null)
     : undefined;
+  const tombstones = parsed.tombstones ? normalizeTombstones(parsed.tombstones) : undefined;
   const appVersion =
     typeof parsed.appVersion === 'string' && parsed.appVersion.trim()
       ? parsed.appVersion.trim()
@@ -541,6 +570,7 @@ export function parseBackupJson(rawText: string): ParsedBackupResult {
       phrases,
       sessions,
       ...(customScenarios ? { customScenarios } : {}),
+      ...(tombstones && hasAnyTombstones(tombstones) ? { tombstones } : {}),
       preferences: pickPreferences(parsed.preferences),
     },
     explicitPreferences: pickPartialPreferences(parsed.preferences),
@@ -600,6 +630,7 @@ export function mergeRestoredPhrases(
     const simpleAlternative =
       contentPrimary.simpleAlternative || contentSecondary.simpleAlternative;
     const maxContentUpdatedAt = Math.max(currentContentTs, incomingContentTs);
+    const maxRestoredAt = Math.max(current.restoredAt ?? 0, item.restoredAt ?? 0);
 
     const currentPolishedAt = current.polishedAt ?? 0;
     const incomingPolishedAt = item.polishedAt ?? 0;
@@ -617,6 +648,7 @@ export function mergeRestoredPhrases(
       ...(reviewKind ? { reviewKind } : {}),
       ...(promptEn ? { promptEn } : {}),
       ...(maxContentUpdatedAt > 0 ? { contentUpdatedAt: maxContentUpdatedAt } : {}),
+      ...(maxRestoredAt > 0 ? { restoredAt: maxRestoredAt } : {}),
       ...(polishedWinner.polishedAt ? { polishedAt: polishedWinner.polishedAt } : {}),
       ...(polishedWinner.polishedByModel
         ? { polishedByModel: polishedWinner.polishedByModel }
@@ -647,9 +679,14 @@ export function mergeRestoredSessions(
 
   let addedCount = 0;
   for (const item of incoming) {
-    if (!byId.has(item.id)) {
+    const current = byId.get(item.id);
+    if (!current) {
       byId.set(item.id, item);
       addedCount += 1;
+      continue;
+    }
+    if ((item.restoredAt ?? 0) > (current.restoredAt ?? 0)) {
+      byId.set(item.id, { ...current, restoredAt: item.restoredAt });
     }
   }
 
@@ -678,6 +715,7 @@ export function mergeRestoredCustomScenarios(
 
     const currentUpdated = current.contentUpdatedAt ?? current.polishedAt ?? 0;
     const incomingUpdated = item.contentUpdatedAt ?? item.polishedAt ?? 0;
+    const maxRestoredAt = Math.max(current.restoredAt ?? 0, item.restoredAt ?? 0);
     if (incomingUpdated > currentUpdated) {
       const createdAt = Math.min(
         current.createdAt ?? item.createdAt ?? 0,
@@ -687,9 +725,12 @@ export function mergeRestoredCustomScenarios(
         ...current,
         ...item,
         ...(createdAt > 0 ? { createdAt } : {}),
+        ...(maxRestoredAt > 0 ? { restoredAt: maxRestoredAt } : {}),
         createdByModel: current.createdByModel ?? item.createdByModel,
       });
       updatedCount += 1;
+    } else if (maxRestoredAt > (current.restoredAt ?? 0)) {
+      byId.set(item.id, { ...current, restoredAt: maxRestoredAt });
     }
   }
 
@@ -706,11 +747,15 @@ export type MergeBackupBatchResult = {
   phrases: PhraseItem[];
   sessions: SessionRecord[];
   customScenarios: Scenario[];
+  tombstones: DeletionTombstones;
   mergedPreferencesPatch: Partial<BackupPreferences>;
   addedPhrases: number;
   updatedPhrases: number;
   addedSessions: number;
   addedCustomScenarios: number;
+  deletedPhrases: number;
+  deletedSessions: number;
+  deletedCustomScenarios: number;
   fileCount: number;
 };
 
@@ -719,8 +764,10 @@ export function mergeBackupBatch(
     phrases: PhraseItem[];
     sessions: SessionRecord[];
     customScenarios: Scenario[];
+    tombstones?: DeletionTombstones;
   },
-  backups: BackupImportItem[]
+  backups: BackupImportItem[],
+  now = Date.now()
 ): MergeBackupBatchResult {
   const sortedBackups = [...backups].sort((a, b) => {
     const aTs = Date.parse(a.data.exportedAt) || 0;
@@ -732,15 +779,15 @@ export function mergeBackupBatch(
   const existingPhraseKeys = new Set(
     current.phrases.map((phrase) => normalizePhraseKeyForMerge(phrase.english))
   );
+  const existingSessionIds = new Set(current.sessions.map((session) => session.id));
+  const existingScenarioIds = new Set(current.customScenarios.map((scenario) => scenario.id));
   const updatedExistingPhraseIds = new Set<string>();
 
   let phrases = current.phrases;
   let sessions = current.sessions;
   let customScenarios = current.customScenarios;
+  let tombstones = current.tombstones ?? createEmptyTombstones();
   let mergedPreferencesPatch: Partial<BackupPreferences> = {};
-  let addedPhrases = 0;
-  let addedSessions = 0;
-  let addedCustomScenarios = 0;
 
   for (const item of sortedBackups) {
     for (const phrase of item.data.phrases) {
@@ -750,35 +797,80 @@ export function mergeBackupBatch(
       }
     }
 
-    const phraseResult = mergeRestoredPhrases(phrases, item.data.phrases);
-    phrases = phraseResult.merged;
-    addedPhrases += phraseResult.addedCount;
-
-    const sessionResult = mergeRestoredSessions(sessions, item.data.sessions);
-    sessions = sessionResult.merged;
-    addedSessions += sessionResult.addedCount;
-
-    const scenarioResult = mergeRestoredCustomScenarios(
+    phrases = mergeRestoredPhrases(phrases, item.data.phrases).merged;
+    sessions = mergeRestoredSessions(sessions, item.data.sessions).merged;
+    customScenarios = mergeRestoredCustomScenarios(
       customScenarios,
       item.data.customScenarios ?? []
-    );
-    customScenarios = scenarioResult.merged;
-    addedCustomScenarios += scenarioResult.addedCount;
+    ).merged;
+    tombstones = mergeTombstones(tombstones, item.data.tombstones, now);
 
     const partialPrefs =
       item.explicitPreferences ?? pickPartialPreferences(item.data.preferences);
     mergedPreferencesPatch = { ...mergedPreferencesPatch, ...partialPrefs };
   }
 
-  return {
+  const applied = applyTombstonesToEntities({
     phrases,
     sessions,
     customScenarios,
+    tombstones,
+    now,
+  });
+
+  const addedPhrases = applied.phrases.filter(
+    (p) => !existingPhraseIds.has(p.id) && !existingPhraseKeys.has(normalizePhraseKeyForMerge(p.english))
+  ).length;
+  const addedSessions = applied.sessions.filter((s) => !existingSessionIds.has(s.id)).length;
+  const addedCustomScenarios = applied.customScenarios.filter(
+    (s) => !existingScenarioIds.has(s.id)
+  ).length;
+
+  return {
+    phrases: applied.phrases,
+    sessions: applied.sessions,
+    customScenarios: applied.customScenarios,
+    tombstones: applied.tombstones,
     mergedPreferencesPatch,
     addedPhrases,
     updatedPhrases: updatedExistingPhraseIds.size,
     addedSessions,
     addedCustomScenarios,
+    deletedPhrases: applied.deletedPhrases,
+    deletedSessions: applied.deletedSessions,
+    deletedCustomScenarios: applied.deletedCustomScenarios,
     fileCount: backups.length,
+  };
+}
+
+export function prepareRestoreSnapshot(
+  backup: LingoPaceBackupV1,
+  now = Date.now()
+): {
+  phrases: PhraseItem[];
+  sessions: SessionRecord[];
+  customScenarios: Scenario[];
+  tombstones: DeletionTombstones;
+} {
+  const dedupPhrases = mergeRestoredPhrases([], backup.phrases).merged.map((item) => ({
+    ...item,
+    restoredAt: now,
+  }));
+  const dedupSessions = mergeRestoredSessions([], backup.sessions).merged.map((item) => ({
+    ...item,
+    restoredAt: now,
+  }));
+  const dedupScenarios = mergeRestoredCustomScenarios([], backup.customScenarios ?? []).merged.map(
+    (item) => ({
+      ...item,
+      restoredAt: now,
+    })
+  );
+
+  return {
+    phrases: dedupPhrases,
+    sessions: dedupSessions,
+    customScenarios: dedupScenarios,
+    tombstones: createEmptyTombstones(),
   };
 }

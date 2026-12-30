@@ -1,4 +1,10 @@
-import type { AppSettings, PhraseItem, Scenario, SessionRecord } from '../../core/types';
+import type {
+  AppSettings,
+  DeletionTombstones,
+  PhraseItem,
+  Scenario,
+  SessionRecord,
+} from '../../core/types';
 import type { Storage } from '../../ports/Storage';
 
 // Keep legacy key names intact so existing local data on the same origin migrates seamlessly after renaming to LingoPace.
@@ -9,11 +15,13 @@ const STORE_SESSIONS = 'sessions';
 const STORE_CUSTOM_SCENARIOS = 'custom_scenarios';
 const STORE_SETTINGS = 'settings';
 const SETTINGS_KEY = 'app_settings';
+const TOMBSTONES_KEY = 'deletion_tombstones';
 
 const LS_PHRASES_KEY = 'koetalk_fallback_phrases_v1';
 const LS_SESSIONS_KEY = 'koetalk_fallback_sessions_v1';
 const LS_CUSTOM_SCENARIOS_KEY = 'koetalk_fallback_custom_scenarios_v1';
 const LS_SETTINGS_KEY = 'koetalk_fallback_settings_v1';
+const LS_TOMBSTONES_KEY = 'koetalk_fallback_tombstones_v1';
 
 class LocalFallbackStorage {
   read<T>(key: string, fallback: T): T {
@@ -179,6 +187,27 @@ export class IndexedDbStorage implements Storage {
       });
     } catch {
       return this.fallback.read<AppSettings | null>(LS_SETTINGS_KEY, null);
+    }
+  }
+
+  async saveTombstones(tombstones: DeletionTombstones): Promise<void> {
+    await this.putItem(STORE_SETTINGS, tombstones, TOMBSTONES_KEY, () => {
+      this.fallback.write(LS_TOMBSTONES_KEY, tombstones);
+    });
+  }
+
+  async loadTombstones(): Promise<DeletionTombstones | null> {
+    try {
+      const db = await this.openDb();
+      return await new Promise<DeletionTombstones | null>((resolve, reject) => {
+        const tx = db.transaction(STORE_SETTINGS, 'readonly');
+        const store = tx.objectStore(STORE_SETTINGS);
+        const req = store.get(TOMBSTONES_KEY);
+        req.onsuccess = () => resolve((req.result as DeletionTombstones | undefined) ?? null);
+        req.onerror = () => reject(req.error);
+      });
+    } catch {
+      return this.fallback.read<DeletionTombstones | null>(LS_TOMBSTONES_KEY, null);
     }
   }
 

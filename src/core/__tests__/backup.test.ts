@@ -8,6 +8,11 @@ import {
   parseBackupJson,
   serializeBackup,
 } from '../backup/backup';
+import {
+  createEmptyTombstones,
+  recordPhraseDeletion,
+  recordSessionDeletion,
+} from '../backup/tombstones';
 import { mergeSyncPayloads } from '../sync/driveSync';
 import { DEFAULT_SETTINGS, type PhraseItem, type Scenario, type SessionRecord } from '../types';
 import { APP_VERSION } from '../version';
@@ -604,5 +609,63 @@ describe('Local JSON backup & restore', () => {
     expect(syncRes.merged.customScenarios?.[0].initialHints[0].english).toBe(
       'Could we push it back by two days?'
     );
+  });
+
+  it('round-trips optional tombstones and restoredAt and applies deletions in mergeBackupBatch', () => {
+    const now = Date.now();
+    const deletedTs = now - 1000;
+    let tombstones = createEmptyTombstones();
+    tombstones = recordPhraseDeletion(
+      tombstones,
+      { id: samplePhrase.id, english: samplePhrase.english },
+      deletedTs
+    );
+    tombstones = recordSessionDeletion(tombstones, sampleSession.id, deletedTs);
+
+    const json = serializeBackup(
+      {
+        phrases: [],
+        sessions: [],
+        tombstones,
+        settings: DEFAULT_SETTINGS,
+      },
+      new Date(now)
+    );
+    const parsed = parseBackupJson(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.data.tombstones?.phrases).toHaveLength(1);
+    expect(parsed.data.tombstones?.sessions).toHaveLength(1);
+
+    const batch = mergeBackupBatch(
+      {
+        phrases: [{ ...samplePhrase, createdAt: 1000, lastReviewedAt: 2000 }],
+        sessions: [{ ...sampleSession, startedAt: 1000, endedAt: 2000 }],
+        customScenarios: [],
+      },
+      [{ data: parsed.data }],
+      now
+    );
+
+    expect(batch.deletedPhrases).toBe(1);
+    expect(batch.deletedSessions).toBe(1);
+    expect(batch.phrases).toHaveLength(0);
+    expect(batch.sessions).toHaveLength(0);
+    expect(batch.tombstones.phrases).toHaveLength(1);
+
+    // Restored phrase with restoredAt > deletedAt round-trips and survives
+    const restoredJson = serializeBackup(
+      {
+        phrases: [{ ...samplePhrase, restoredAt: now + 5000 }],
+        sessions: [],
+        settings: DEFAULT_SETTINGS,
+      },
+      new Date(now + 5000)
+    );
+    const restoredParsed = parseBackupJson(restoredJson);
+    expect(restoredParsed.ok).toBe(true);
+    if (!restoredParsed.ok) return;
+    expect(restoredParsed.data.phrases[0].restoredAt).toBe(now + 5000);
   });
 });

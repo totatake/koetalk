@@ -1,4 +1,10 @@
-import type { AppSettings, PhraseItem, Scenario, SessionRecord } from '../core/types';
+import type {
+  AppSettings,
+  DeletionTombstones,
+  PhraseItem,
+  Scenario,
+  SessionRecord,
+} from '../core/types';
 
 export interface Storage {
   savePhrase(phrase: PhraseItem): Promise<void>;
@@ -13,4 +19,6 @@ export interface Storage {
   deleteCustomScenario(id: string): Promise<void>;
   saveSettings(settings: AppSettings): Promise<void>;
   loadSettings(): Promise<AppSettings | null>;
+  saveTombstones(tombstones: DeletionTombstones): Promise<void>;
+  loadTombstones(): Promise<DeletionTombstones | null>;
 }

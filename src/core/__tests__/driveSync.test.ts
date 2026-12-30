@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createBackupPayload } from '../backup/backup';
 import {
+  createEmptyTombstones,
+  recordCustomScenarioDeletion,
+  recordPhraseDeletion,
+  recordSessionDeletion,
+} from '../backup/tombstones';
+import {
   DRIVE_SYNC_FILENAME,
   LEGACY_DRIVE_SYNC_FILENAME,
   findDriveSyncFile,
   getDriveScopeUrl,
   mergeSyncPayloads,
+  overwriteGoogleDriveWithLocal,
   syncWithGoogleDrive,
 } from '../sync/driveSync';
-import { DEFAULT_SETTINGS, type PhraseItem, type SessionRecord } from '../types';
+import { DEFAULT_SETTINGS, type PhraseItem, type Scenario, type SessionRecord } from '../types';
 
 const phraseBase: PhraseItem = {
   id: 'p-1',
@@ -222,5 +229,125 @@ describe('Google Drive local-first sync', () => {
       }),
     });
     expect(await findDriveSyncFile('tok', 'file', bothExistFetch)).toBe('new-id');
+  });
+
+  it('propagates individual deletions bidirectionally without resurrecting items and allows newer re-add', () => {
+    const customScenario: Scenario = {
+      id: 'custom-del-1',
+      titleJa: '削除テスト',
+      titleEn: 'Delete Test',
+      category: 'daily',
+      level: 'beginner',
+      estimatedMinutes: 3,
+      descriptionJa: 'desc',
+      aiRole: 'friend',
+      aiPersonaPrompt: 'kind',
+      openingMessageEn: 'Hi!',
+      openingMessageJa: 'やあ！',
+      initialHints: [],
+      warmupPhrases: [],
+      isCustom: true,
+      createdAt: 1000,
+    };
+
+    let localTombstones = createEmptyTombstones();
+    localTombstones = recordPhraseDeletion(
+      localTombstones,
+      { id: phraseBase.id, english: phraseBase.english },
+      5000
+    );
+    localTombstones = recordCustomScenarioDeletion(localTombstones, customScenario.id, 5000);
+
+    const local = createBackupPayload(
+      {
+        phrases: [],
+        sessions: [sessionBase],
+        customScenarios: [],
+        tombstones: localTombstones,
+        settings: DEFAULT_SETTINGS,
+      },
+      new Date(6000)
+    );
+
+    const remoteTombstones = recordSessionDeletion(createEmptyTombstones(), sessionBase.id, 6000);
+    const reAddedPhrase: PhraseItem = {
+      ...phraseBase,
+      id: 'p-readded',
+      english: 'Sounds great!',
+      japanese: 'いいね！',
+      createdAt: 9000,
+      lastReviewedAt: null,
+    };
+    const remote = createBackupPayload(
+      {
+        phrases: [phraseBase, reAddedPhrase],
+        sessions: [],
+        customScenarios: [customScenario],
+        tombstones: recordPhraseDeletion(
+          remoteTombstones,
+          { id: 'p-old-sounds', english: 'Sounds great!' },
+          4000
+        ),
+        settings: DEFAULT_SETTINGS,
+      },
+      new Date(9500)
+    );
+
+    const syncRes = mergeSyncPayloads(local, remote, new Date(10_000));
+    expect(syncRes.deletedPhrases).toBe(1);
+    expect(syncRes.deletedSessions).toBe(1);
+    expect(syncRes.deletedCustomScenarios).toBe(1);
+    expect(syncRes.merged.phrases.map((p) => p.id)).toEqual(['p-readded']);
+    expect(syncRes.merged.sessions).toHaveLength(0);
+    expect(syncRes.merged.customScenarios).toHaveLength(0);
+    // Older tombstone for "Sounds great!" is cleared while active ones remain
+    expect(syncRes.merged.tombstones?.phrases.map((t) => t.id)).toEqual([phraseBase.id]);
+
+    // Syncing again with the old un-synced copy still must NOT resurrect the deleted phrase
+    const secondSync = mergeSyncPayloads(syncRes.merged, remote, new Date(11_000));
+    expect(secondSync.merged.phrases.map((p) => p.id)).toEqual(['p-readded']);
+    expect(secondSync.merged.customScenarios).toHaveLength(0);
+  });
+
+  it('overwrites existing Google Drive sync file without downloading or merging remote items', async () => {
+    let downloadCalled = false;
+    let uploadedBody = '';
+
+    const mockFetch = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.includes('/drive/v3/files?')) {
+        return { ok: true, status: 200, json: async () => ({ files: [{ id: 'existing-id' }] }) };
+      }
+      if (url.includes('alt=media')) {
+        downloadCalled = true;
+        return { ok: true, status: 200, text: async () => '{}' };
+      }
+      if (url.includes('uploadType=media')) {
+        expect(init?.method).toBe('PATCH');
+        uploadedBody = String(init?.body ?? '');
+        return { ok: true, status: 200, json: async () => ({ id: 'existing-id' }) };
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    });
+
+    const localPayload = createBackupPayload({
+      phrases: [phraseBase],
+      sessions: [],
+      settings: DEFAULT_SETTINGS,
+    });
+
+    const res = await overwriteGoogleDriveWithLocal({
+      accessToken: 'tok-mem',
+      scope: 'appdata',
+      localPayload,
+      fetchImpl: mockFetch,
+      now: new Date('2026-12-29T12:00:00.000Z'),
+    });
+
+    expect(downloadCalled).toBe(false);
+    expect(res.createdRemote).toBe(false);
+    expect(res.fileId).toBe('existing-id');
+    const parsed = JSON.parse(uploadedBody);
+    expect(parsed.phrases).toHaveLength(1);
+    expect(parsed.sessions).toHaveLength(0);
   });
 });

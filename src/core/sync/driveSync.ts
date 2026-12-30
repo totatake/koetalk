@@ -6,6 +6,12 @@ import {
   parseBackupJson,
   type LingoPaceBackupV1,
 } from '../backup/backup';
+import {
+  applyTombstonesToEntities,
+  hasAnyTombstones,
+  mergeTombstones,
+  normalizeEnglishKey,
+} from '../backup/tombstones';
 import type { DriveSyncScope } from '../types';
 
 export const DRIVE_SYNC_FILENAME = 'lingopace-sync.json';
@@ -24,6 +30,9 @@ export type MergeSyncResult = {
   addedPhrases: number;
   updatedPhrases: number;
   addedSessions: number;
+  deletedPhrases: number;
+  deletedSessions: number;
+  deletedCustomScenarios: number;
 };
 
 export function mergeSyncPayloads(
@@ -31,12 +40,33 @@ export function mergeSyncPayloads(
   remote: LingoPaceBackupV1,
   now = new Date()
 ): MergeSyncResult {
+  const nowMs = now.getTime();
   const phraseMerge = mergeRestoredPhrases(local.phrases, remote.phrases);
   const sessionMerge = mergeRestoredSessions(local.sessions, remote.sessions);
   const customScenarioMerge = mergeRestoredCustomScenarios(
     local.customScenarios ?? [],
     remote.customScenarios ?? []
   );
+
+  const combinedTombstones = mergeTombstones(local.tombstones, remote.tombstones, nowMs);
+  const applied = applyTombstonesToEntities({
+    phrases: phraseMerge.merged,
+    sessions: sessionMerge.merged,
+    customScenarios: customScenarioMerge.merged,
+    tombstones: combinedTombstones,
+    now: nowMs,
+  });
+
+  const localPhraseIds = new Set(local.phrases.map((p) => p.id));
+  const localPhraseKeys = new Set(local.phrases.map((p) => normalizeEnglishKey(p.english)));
+  const localSessionIds = new Set(local.sessions.map((s) => s.id));
+
+  const survivingAddedPhrases = applied.phrases.filter(
+    (p) => !localPhraseIds.has(p.id) && !localPhraseKeys.has(normalizeEnglishKey(p.english))
+  ).length;
+  const survivingAddedSessions = applied.sessions.filter(
+    (s) => !localSessionIds.has(s.id)
+  ).length;
 
   const localTs = Date.parse(local.exportedAt) || 0;
   const remoteTs = Date.parse(remote.exportedAt) || 0;
@@ -47,14 +77,18 @@ export function mergeSyncPayloads(
       schema: CURRENT_BACKUP_SCHEMA,
       version: 1,
       exportedAt: now.toISOString(),
-      phrases: phraseMerge.merged,
-      sessions: sessionMerge.merged,
-      customScenarios: customScenarioMerge.merged,
+      phrases: applied.phrases,
+      sessions: applied.sessions,
+      customScenarios: applied.customScenarios,
+      ...(hasAnyTombstones(applied.tombstones) ? { tombstones: applied.tombstones } : {}),
       preferences: newerPreferences,
     },
-    addedPhrases: phraseMerge.addedCount,
+    addedPhrases: survivingAddedPhrases,
     updatedPhrases: phraseMerge.updatedCount,
-    addedSessions: sessionMerge.addedCount,
+    addedSessions: survivingAddedSessions,
+    deletedPhrases: applied.deletedPhrases,
+    deletedSessions: applied.deletedSessions,
+    deletedCustomScenarios: applied.deletedCustomScenarios,
   };
 }
 
@@ -194,6 +228,9 @@ export type DriveSyncSummary = {
   addedPhrases: number;
   updatedPhrases: number;
   addedSessions: number;
+  deletedPhrases: number;
+  deletedSessions: number;
+  deletedCustomScenarios: number;
   createdRemote: boolean;
 };
 
@@ -224,6 +261,9 @@ export async function syncWithGoogleDrive(options: {
       addedPhrases: 0,
       updatedPhrases: 0,
       addedSessions: 0,
+      deletedPhrases: 0,
+      deletedSessions: 0,
+      deletedCustomScenarios: 0,
     };
   }
 
@@ -243,6 +283,38 @@ export async function syncWithGoogleDrive(options: {
     addedPhrases: mergedResult.addedPhrases,
     updatedPhrases: mergedResult.updatedPhrases,
     addedSessions: mergedResult.addedSessions,
+    deletedPhrases: mergedResult.deletedPhrases,
+    deletedSessions: mergedResult.deletedSessions,
+    deletedCustomScenarios: mergedResult.deletedCustomScenarios,
     createdRemote,
+  };
+}
+
+export async function overwriteGoogleDriveWithLocal(options: {
+  accessToken: string;
+  scope: DriveSyncScope;
+  localPayload: LingoPaceBackupV1;
+  fetchImpl?: FetchLike;
+  now?: Date;
+}): Promise<{ fileId: string; syncedAt: string; createdRemote: boolean }> {
+  const fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
+  const now = options.now ?? new Date();
+  const existingFileId = await findDriveSyncFile(options.accessToken, options.scope, fetchImpl);
+  const payloadToUpload: LingoPaceBackupV1 = {
+    ...options.localPayload,
+    exportedAt: now.toISOString(),
+  };
+  const fileId = await uploadDriveSyncFile(
+    options.accessToken,
+    JSON.stringify(payloadToUpload),
+    existingFileId,
+    options.scope,
+    fetchImpl
+  );
+
+  return {
+    fileId,
+    syncedAt: now.toISOString(),
+    createdRemote: !existingFileId,
   };
 }

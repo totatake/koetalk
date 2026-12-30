@@ -35,6 +35,7 @@ export type Scenario = {
   createdByModel?: string;
   polishedAt?: number;
   polishedByModel?: string;
+  restoredAt?: number;
 };
 
 export type CoachOption = {
@@ -168,6 +169,7 @@ export type PhraseItem = {
   polishedAt?: number;
   polishedByModel?: string;
   createdByModel?: string;
+  restoredAt?: number;
 };
 
 export type SessionRecord = {
@@ -182,6 +184,30 @@ export type SessionRecord = {
   userTurnCount: number;
   coachHelpCount: number;
   savedPhraseCount: number;
+  restoredAt?: number;
+};
+
+export type DeletedPhraseTombstone = {
+  id: string;
+  englishKey: string;
+  deletedAt: number;
+};
+
+export type DeletedEntityTombstone = {
+  id: string;
+  deletedAt: number;
+};
+
+export type DeletionTombstones = {
+  phrases: DeletedPhraseTombstone[];
+  sessions: DeletedEntityTombstone[];
+  customScenarios: DeletedEntityTombstone[];
+};
+
+export const EMPTY_TOMBSTONES: DeletionTombstones = {
+  phrases: [],
+  sessions: [],
+  customScenarios: [],
 };
 
 export type AiProviderId = 'gemini' | 'openai' | 'openai_compatible' | 'claude' | 'local';
